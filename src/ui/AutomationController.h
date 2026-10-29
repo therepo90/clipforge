@@ -4,6 +4,7 @@
 #include "core/TimelineModels.h"
 
 #include <QJsonObject>
+#include <QSet>
 
 #include <map>
 #include <memory>
@@ -41,11 +42,17 @@ private:
     AutomationResult openProject(const QJsonObject& arguments);
     AutomationResult saveProject(const QJsonObject& arguments);
     AutomationResult produce(const QJsonObject& arguments);
+    AutomationResult editAudio(const QJsonObject& arguments);
+    AutomationResult setAudioPoints(const QJsonObject& arguments);
+    AutomationResult setAudioEnhancements(const QJsonObject& arguments);
+    AutomationResult exportAudio(const QJsonObject& arguments);
 
     // Probes the file and adds it to the Clip Bin when it is not there yet; an error, empty on success.
     QString ensureInClipBin(const QString& path);
     // Selects exactly these clips; an error naming the first unknown id.
     QString selectClips(const QJsonObject& arguments);
+    // The clip_ids argument as ids; an error naming the first unknown id.
+    QString readClipIds(const QJsonObject& arguments, QSet<ClipId>& ids) const;
     // Applies the callout's timing arguments (start_seconds, duration_seconds) to a placed callout.
     QString applyTiming(ClipId id, const QJsonObject& arguments);
     QString defaultOutputPath() const;

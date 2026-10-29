@@ -6,6 +6,7 @@
 #include "media/FrameRenderer.h"
 #include "media/ProducePresets.h"
 #include "ui/AutomationController.h"
+#include "ui/AudioPanel.h"
 #include "ui/CalloutsPanel.h"
 #include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
@@ -115,8 +116,10 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
                      m_library);
     m_tools->addPage(tr("Callouts"), Icons::icon(IconKind::Callouts), tr("Callouts: text over the video (C)"), m_callouts);
     // Zoom-n-Pan, Cursor Effects, Visual Properties and Voice Narration stay out until they work (owner's call).
+    m_audioPanel = new AudioPanel(m_editor);
+    m_tools->addPage(tr("Audio"), Icons::icon(IconKind::Audio), tr("Audio: volume, fades, audio points, leveling, noise removal"),
+                     m_audioPanel);
     const std::pair<QString, IconKind> otherTools[] = {
-        {tr("Audio"), IconKind::Audio},
         {tr("Transitions"), IconKind::Transitions},
     };
     for (const auto& [tool, icon] : otherTools) {
@@ -132,8 +135,11 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     auto* main = new QSplitter(Qt::Vertical);
     main->addWidget(top);
     main->addWidget(m_timelinePanel);
-    main->setStretchFactor(0, 3);
-    main->setStretchFactor(1, 2);
+    // About three tracks show without scrolling (audio editing needs the room); the preview keeps the larger part.
+    main->setStretchFactor(0, 4);
+    main->setStretchFactor(1, 3);
+    // Size hints would otherwise give the timeline less; the splitter scales these to the window.
+    main->setSizes({540, 400});
     setCentralWidget(main);
 
     createMenus();
@@ -148,6 +154,9 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     m_renderThread.start();
 
     TimelineView* view = m_timelinePanel->view();
+    // The Audio tab turns the timeline to audio editing (volume lines and audio points), as in the reference editor.
+    connect(m_tools, &ToolPanel::pageChanged, this, [this, view](QWidget* page) { view->setAudioMode(page == m_audioPanel); });
+    connect(m_audioPanel, &AudioPanel::exportAudioRequested, this, &MainWindow::exportAudio);
     view->setWaveforms(&m_waveforms);
     view->setThumbnails(&m_thumbnails);
     connect(&m_editor, &TimelineEditor::changed, this, &MainWindow::onEditorChanged);
@@ -279,6 +288,7 @@ void MainWindow::createMenus() {
     m_actions.produce = makeAction(fileGroup, tr("&Produce and share..."), {QKeySequence(Qt::CTRL | Qt::Key_P)},
                                    [this] { produce(); }, IconKind::Produce);
     file->addAction(m_actions.produce);
+    file->addAction(makeAction(fileGroup, tr("Export &audio as..."), {QKeySequence(Qt::CTRL | Qt::Key_D)}, [this] { exportAudio(); }));
     file->addSeparator();
     m_actions.importMedia = makeAction(fileGroup, tr("&Import media..."), {QKeySequence(Qt::CTRL | Qt::Key_I)},
                                        [this] { importMedia(); }, IconKind::Import);
@@ -830,6 +840,26 @@ void MainWindow::produce() {
     }
 }
 
+void MainWindow::exportAudio() {
+    m_playback.stop();
+    if (m_editor.timeline().durationUs() <= 0) {
+        QMessageBox::information(this, tr("Export audio"), tr("Add media to the timeline first."));
+        return;
+    }
+    const QString name = m_projectPath.isEmpty() ? tr("Untitled Project") : QFileInfo(m_projectPath).completeBaseName();
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export audio as"), QDir(Workspace::folder()).filePath(name + QStringLiteral(".m4a")),
+                                                      tr("AAC audio (*.m4a);;WAV audio (*.wav)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    const ExportResult result = runAudioExport(path, true);
+    if (!result.ok() && !result.cancelled) {
+        QMessageBox::warning(this, tr("Export audio"), result.error);
+    } else if (result.ok()) {
+        statusBar()->showMessage(tr("Exported audio to %1").arg(QDir::toNativeSeparators(path)), kStatusMessageMs);
+    }
+}
+
 ExportSettings MainWindow::productionSettings(const QString& path, ProducePreset preset) const {
     const QSize canvas = m_editor.timeline().canvasSize().isEmpty() ? QSize(1280, 720) : m_editor.timeline().canvasSize();
     ExportSettings settings = ProducePresets::settings(preset, canvas, path);
@@ -838,19 +868,32 @@ ExportSettings MainWindow::productionSettings(const QString& path, ProducePreset
 }
 
 ExportResult MainWindow::runProduction(const ExportSettings& settings, bool showProgress) {
+    return runExport(tr("Produce and share"), settings.path, showProgress,
+                     [settings](const Timeline& timeline, const Exporter::Progress& progress) {
+                         return Exporter::run(timeline, settings, progress);
+                     });
+}
+
+ExportResult MainWindow::runAudioExport(const QString& path, bool showProgress) {
+    return runExport(tr("Export audio"), path, showProgress, [path](const Timeline& timeline, const Exporter::Progress& progress) {
+        return Exporter::exportAudio(timeline, path, progress);
+    });
+}
+
+ExportResult MainWindow::runExport(const QString& title, const QString& path, bool showProgress, const ExportJob& job) {
     m_playback.stop();
     // The worker renders a copy of the timeline; the dialog polls its progress.
     constexpr int kSteps = 1000;
     std::unique_ptr<QProgressDialog> progress;
     if (showProgress) {
         progress = std::make_unique<QProgressDialog>(tr("Rendering project..."), tr("Cancel"), 0, kSteps, this);
-        progress->setWindowTitle(tr("Produce and share"));
+        progress->setWindowTitle(title);
         progress->setWindowModality(Qt::WindowModal);
         progress->setMinimumDuration(0);
         progress->setMinimumWidth(420);
         progress->setValue(0);
     } else {
-        statusBar()->showMessage(tr("Rendering %1...").arg(QDir::toNativeSeparators(settings.path)));
+        statusBar()->showMessage(tr("Rendering %1...").arg(QDir::toNativeSeparators(path)));
     }
     std::atomic<int> done{0};
     std::atomic<bool> cancelled{false};
@@ -864,7 +907,7 @@ ExportResult MainWindow::runProduction(const ExportSettings& settings, bool show
         connect(progress.get(), &QProgressDialog::canceled, this, [&] { cancelled = true; });
     }
     watcher.setFuture(QtConcurrent::run([&] {
-        return Exporter::run(snapshot, settings, [&](double fraction) {
+        return job(snapshot, [&](double fraction) {
             done = static_cast<int>(fraction * kSteps);
             return !cancelled.load();
         });
@@ -877,7 +920,7 @@ ExportResult MainWindow::runProduction(const ExportSettings& settings, bool show
     }
     const ExportResult result = watcher.result();
     if (!showProgress) {
-        statusBar()->showMessage(result.ok() ? tr("Produced %1").arg(QDir::toNativeSeparators(settings.path)) : result.error,
+        statusBar()->showMessage(result.ok() ? tr("Produced %1").arg(QDir::toNativeSeparators(path)) : result.error,
                                  kStatusMessageMs);
     }
     return result;

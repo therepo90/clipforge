@@ -64,6 +64,10 @@ private:
     void showContextMenu(MediaTileList* list, const QPoint& position);
     void showGroupMenu(const QString& group, const QPoint& globalPosition);
     void newGroupFromSelection();
+    // Tiles dropped on a group (empty = Ungrouped); files not in the bin yet are imported first.
+    void dropInto(const QStringList& paths, const QString& group);
+    // "Group N" that no group has yet.
+    QString nextGroupName() const;
     QList<MediaTileList*> lists() const;
 
     ThumbnailCache& m_thumbnails;

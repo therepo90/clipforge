@@ -15,7 +15,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Open project | Ctrl+O | ✔ (*.cfproj) |
 | Save project | Ctrl+S | ✔ (+ Save project as) |
 | Import media | Ctrl+I | ✔ |
-| Export audio as | Ctrl+D | ✘ |
+| Export audio as | Ctrl+D | ✔ .m4a (AAC) or .wav; also in the Audio tab |
 | Export frame as | Ctrl+F | ✘ |
 | Produce and share | Ctrl+P | ◐ presets: YouTube video 1920×1080, YouTube Short 1080×1920 (other shapes fitted over a blurred copy), MP4 up to 1080/720/480p |
 | Record the screen | Ctrl+R (Tools) | ✘ |
@@ -101,6 +101,11 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Click / drag a callout on the preview | Select, move; 8 handles resize; arrows flip when dragged across | ✔ |
 | Right-click in the Clip Bin › New group / Move to group | User groups (not by type), drag tiles between groups, saved in the project | ✔ (Clipforge addition) |
 | Click the preview's scrubber | Jumps there | ✔ |
+| Audio tab | Switches the timeline to audio editing: volume line with audio points on clips with sound | ✔ |
+| Audio tab › Volume up / Volume down / Fade in / Fade out / Silence | On the playhead selection, or the selected clips (fades: first/last second) | ✔ |
+| Double-click / drag / right-click the volume line (Audio tab open) | Add an audio point / move a point or the whole line / remove a point | ✔ |
+| Audio tab › Enable volume leveling (Low/Medium/High variation), Enable noise removal (sensitivity) | Per clip; heard in playback and Produce | ◐ noise removal is a gate + low cut, not trained spectral removal (ADR 0013) |
+| Drag Clip Bin tiles onto a group header, Ungrouped or "+ New group" | Moves them into that group / out of groups / into a new group | ✔ (Clipforge addition) |
 
 ## Clipforge additions (not in Camtasia 8)
 
@@ -112,7 +117,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 
 ## Not covered yet
 
-Audio while scrubbing, volume and the Audio tab, recording, the editing dimensions dialog shown on the first drop
+Audio while scrubbing, recording, the editing dimensions dialog shown on the first drop
 (the first video sets the canvas instead), Ctrl+B (Clip Bin / Library toggle), Zoom-n-Pan, Transitions, Cursor
 Effects, Visual Properties, Voice Narration (the last four tabs are hidden until they work), captions, quizzes,
 markers, extend frame, stitch.

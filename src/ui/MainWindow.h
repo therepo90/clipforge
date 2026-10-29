@@ -3,6 +3,7 @@
 #include "core/Playback.h"
 #include "core/TimelineEditor.h"
 #include "media/AudioOutput.h"
+#include "media/Exporter.h"
 #include "media/MediaModels.h"
 #include "media/MediaProbe.h"
 #include "media/ThumbnailCache.h"
@@ -24,6 +25,7 @@ namespace clipforge {
 
 class AutomationController;
 class AutomationServer;
+class AudioPanel;
 class CalloutsPanel;
 class ClipBinPanel;
 class FrameRenderer;
@@ -127,11 +129,17 @@ private:
     void addFilesToTimeline(const QStringList& paths, int track, std::int64_t startUs);
     void removeUnusedMedia();
     void produce();
+    // Export audio as (Ctrl+D): the timeline's sound alone, to .m4a or .wav.
+    void exportAudio();
     // Produce's output size and frame rate for a file at path.
     ExportSettings productionSettings(const QString& path, ProducePreset preset) const;
     // Renders the timeline on a worker while the event loop runs; with showProgress, a progress dialog that can
     // cancel.
     ExportResult runProduction(const ExportSettings& settings, bool showProgress);
+    ExportResult runAudioExport(const QString& path, bool showProgress);
+    using ExportJob = std::function<ExportResult(const Timeline&, const Exporter::Progress&)>;
+    // Runs an export of a copy of the timeline on a worker, with a progress dialog (or a status message).
+    ExportResult runExport(const QString& title, const QString& path, bool showProgress, const ExportJob& job);
     // The result of Produce with buttons that open the folder (file selected) or play the video.
     void showProductionComplete(const QString& path, const QString& details);
     void showInFileManager(const QString& path);
@@ -160,6 +168,7 @@ private:
     QMenu* m_recentMenu = nullptr;
     ToolPanel* m_tools = nullptr;
     CalloutsPanel* m_callouts = nullptr;
+    AudioPanel* m_audioPanel = nullptr;
     LibraryPanel* m_library = nullptr;
     ClipBinPanel* m_clipBin = nullptr;
     PreviewPanel* m_preview = nullptr;

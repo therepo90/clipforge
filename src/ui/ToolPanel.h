@@ -19,6 +19,11 @@ public:
     // The first page added is the one shown.
     void addPage(const QString& title, const QIcon& icon, const QString& toolTip, QWidget* page);
     void showPage(QWidget* page);
+    QWidget* currentPage() const;
+
+signals:
+    // Another page is shown (the Audio tab switches the timeline to audio editing).
+    void pageChanged(QWidget* page);
 
 private:
     QStackedWidget* m_pages = nullptr;

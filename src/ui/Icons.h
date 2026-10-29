@@ -49,6 +49,11 @@ enum class IconKind {
     Spotlight,
     Blur,
     Folder,
+    VolumeUp,
+    VolumeDown,
+    FadeIn,
+    FadeOut,
+    Silence,
 };
 
 // The editor's icons, drawn as vector line art so they stay sharp at any scale and need no image files.

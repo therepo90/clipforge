@@ -75,6 +75,38 @@ private slots:
         QVERIFY2(std::abs(ratio - 2.0) < 0.05, qPrintable(QString::number(ratio)));
     }
 
+    void followsTheClipsVolumeLine() {
+        Timeline plain;
+        plain.insertClip(0, toneClip(0));
+        Timeline halved;
+        Clip quiet = toneClip(0);
+        quiet.audio.points = {{0, 0.5}};
+        halved.insertClip(0, quiet);
+        AudioMixer full;
+        AudioMixer half;
+        full.setTimeline(plain);
+        half.setTimeline(halved);
+
+        const double ratio = rmsAt(half, kSecond) / rmsAt(full, kSecond);
+
+        QVERIFY2(std::abs(ratio - 0.5) < 0.02, qPrintable(QString::number(ratio)));
+    }
+
+    void silencesWhereTheLineIsAtZero() {
+        Timeline timeline;
+        Clip clip = toneClip(0);
+        // The media's second half is silenced; the clip starts half a second into it, so timeline 1.5 s is silent.
+        clip.sourceInUs = kSecond / 2;
+        clip.durationUs = 3 * kSecond / 2;
+        clip.audio.points = {{kSecond, 1.0}, {kSecond + 1, 0.0}};
+        timeline.insertClip(0, clip);
+        AudioMixer mixer;
+        mixer.setTimeline(timeline);
+
+        QVERIFY(rmsAt(mixer, kSecond / 4) > 0.05);
+        QCOMPARE(rmsAt(mixer, kSecond), 0.0);
+    }
+
     void ignoresClipsWithoutAudio() {
         Timeline timeline;
         Clip silent = toneClip(0);

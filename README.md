@@ -3,9 +3,10 @@
 Screen recording and video editing for Windows and macOS that works like Camtasia Studio 8 (same shortcuts,
 gestures and panels). C++20, Qt 6 Widgets, own media engine on FFmpeg (LGPL).
 
-What works: Clip Bin (import, drag and drop, user groups, preview), Library with generated backgrounds, title cards
-and music, a multi-track timeline (split, cut/copy/paste, trim, move, ripple delete, ranges, undo/redo, snapping,
-selection box, track context menu, track lock and enable), preview with sound, Camtasia 8-style callouts (bubbles,
+What works: Clip Bin (import, drag and drop, user groups you drag tiles into, preview), Library with generated
+backgrounds, title cards and music (sorted into Images / Video / Audio), a multi-track timeline (split, cut/copy/paste, trim, move, ripple delete, ranges, undo/redo, snapping,
+selection box, track context menu, track lock and enable), preview with sound, the Audio tab (volume up/down, fades, silence, audio points on a volume line, volume leveling,
+noise removal, Export audio as), Camtasia 8-style callouts (bubbles,
 arrows, sketch motion, keystrokes, highlight, spotlight, blur) edited on the canvas, projects (`*.cfproj`, recent
 projects, `~/Clipforge` as the default folder) and Produce to MP4 (H.264 + AAC) with YouTube and YouTube Shorts
 presets. Agents can drive the open editor over MCP. Not yet: screen recording, macOS.
@@ -33,7 +34,8 @@ Or directly: `cmake --preset windows`, `cmake --build build/windows --config Rel
 `clipforge-mcp.exe` (built next to `clipforge.exe`) is an MCP server over stdio. It talks to the Clipforge window
 on a local pipe that only your user can open, and starts Clipforge when it is not running; the agent's edits show
 live and can be undone. Tools: get_state, snapshot (PNG of a frame), import_media, add_to_timeline, set_playhead,
-split, delete_clips, delete_range, move_clip, trim_clip, add_callout, update_callout, add_track, set_track,
+split, delete_clips, delete_range, move_clip, trim_clip, add_callout, update_callout, edit_audio, set_audio_points,
+set_audio_enhancements, export_audio, add_track, set_track,
 create_group, move_to_group, undo, redo, new_project, open_project, save_project, produce. There is no play tool:
 an agent never makes sound.
 

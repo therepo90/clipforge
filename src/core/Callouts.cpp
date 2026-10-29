@@ -97,10 +97,9 @@ CalloutStyle Callouts::defaults(CalloutShape shape) {
         style.fontSize = 0.05;
         break;
     }
-    // Effects appear and go at once; everything else fades.
-    const bool fades = shape != CalloutShape::Blur && !isSketch(shape);
-    style.fadeInUs = fades ? kDefaultFadeUs : 0;
-    style.fadeOutUs = shape == CalloutShape::Blur ? 0 : kDefaultFadeUs;
+    // Every tool fades in and out by default (the owner's choice; a sketch also draws itself on while it fades in).
+    style.fadeInUs = kDefaultFadeUs;
+    style.fadeOutUs = kDefaultFadeUs;
     return style;
 }
 

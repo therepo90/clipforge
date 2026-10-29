@@ -73,6 +73,31 @@ struct CalloutTheme {
     QColor text;
 };
 
+// One point of a clip's volume line (the reference editor's audio points). Placed in the media's own time, so it
+// stays with its sound when the clip moves, is trimmed or split.
+struct AudioPoint {
+    std::int64_t sourceUs = 0;
+    // 1 = as recorded, 0 = silent, up to AudioEnvelope::kMaxVolume.
+    double volume = 1.0;
+
+    bool operator==(const AudioPoint&) const = default;
+};
+
+// The Audio tab's "Enable volume leveling": how much the loudness may vary (High evens it out most).
+enum class VolumeLeveling { Off, Low, Medium, High };
+
+struct ClipAudio {
+    // Sorted by sourceUs. Between points the volume changes in a straight line; before the first and after the
+    // last it stays at their volume. No points = full volume throughout.
+    QVector<AudioPoint> points;
+    VolumeLeveling leveling = VolumeLeveling::Off;
+    bool noiseRemoval = false;
+    // 0..1: how much counts as noise (higher removes more).
+    double noiseSensitivity = 0.5;
+
+    bool operator==(const ClipAudio&) const = default;
+};
+
 struct Clip {
     ClipId id = 0;
     ClipKind kind = ClipKind::Media;
@@ -90,6 +115,8 @@ struct Clip {
     std::int64_t mediaDurationUs = 0;
     bool hasVideo = true;
     bool hasAudio = false;
+    // Volume line and enhancements of the clip's sound (Audio tab).
+    ClipAudio audio;
 
     std::int64_t endUs() const { return startUs + durationUs; }
     bool covers(std::int64_t positionUs) const { return positionUs >= startUs && positionUs < endUs(); }

@@ -111,7 +111,103 @@ ffmpeg::CodecContextPtr openAudioEncoder(bool globalHeader) {
 
 ExportResult failure(const QString& message) { return ExportResult{message, {}, false}; }
 
+// An encoder for the audio-only export: 16-bit PCM for WAV, AAC otherwise.
+ffmpeg::CodecContextPtr openExportAudioEncoder(bool wav, bool globalHeader) {
+    if (!wav) {
+        return openAudioEncoder(globalHeader);
+    }
+    const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_PCM_S16LE);
+    if (codec == nullptr) {
+        return nullptr;
+    }
+    ffmpeg::CodecContextPtr context(avcodec_alloc_context3(codec));
+    context->sample_fmt = AV_SAMPLE_FMT_S16;
+    context->sample_rate = AudioDecoder::kSampleRate;
+    av_channel_layout_default(&context->ch_layout, AudioDecoder::kChannels);
+    context->time_base = AVRational{1, AudioDecoder::kSampleRate};
+    return avcodec_open2(context.get(), codec, nullptr) >= 0 ? std::move(context) : nullptr;
+}
+
 } // namespace
+
+ExportResult Exporter::exportAudio(const Timeline& timeline, const QString& path, const Progress& progress) {
+    const std::int64_t durationUs = timeline.durationUs();
+    if (durationUs <= 0) {
+        return failure(QStringLiteral("The timeline is empty"));
+    }
+    const bool wav = path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+    const QByteArray utf8Path = path.toUtf8();
+    AVFormatContext* raw = nullptr;
+    if (avformat_alloc_output_context2(&raw, nullptr, wav ? "wav" : "ipod", utf8Path.constData()) < 0) {
+        return failure(QStringLiteral("Cannot create %1").arg(path));
+    }
+    OutputPtr output(raw);
+    ffmpeg::CodecContextPtr audio = openExportAudioEncoder(wav, (output->oformat->flags & AVFMT_GLOBALHEADER) != 0);
+    if (!audio) {
+        return failure(QStringLiteral("The audio encoder could not be opened"));
+    }
+    AVStream* stream = avformat_new_stream(output.get(), nullptr);
+    avcodec_parameters_from_context(stream->codecpar, audio.get());
+    stream->time_base = audio->time_base;
+    int code = avio_open(&output->pb, utf8Path.constData(), AVIO_FLAG_WRITE);
+    if (code < 0 || (code = avformat_write_header(output.get(), nullptr)) < 0) {
+        return failure(QStringLiteral("Cannot write %1: %2").arg(path, ffmpeg::Error::describe(code)));
+    }
+
+    // PCM takes any frame size; AAC wants its own.
+    const int frameSize = audio->frame_size > 0 ? audio->frame_size : 1024;
+    ffmpeg::FramePtr sound(av_frame_alloc());
+    sound->format = audio->sample_fmt;
+    sound->nb_samples = frameSize;
+    sound->sample_rate = AudioDecoder::kSampleRate;
+    av_channel_layout_default(&sound->ch_layout, AudioDecoder::kChannels);
+    av_frame_get_buffer(sound.get(), 0);
+    std::vector<float> interleaved(static_cast<std::size_t>(frameSize) * AudioDecoder::kChannels);
+
+    AudioMixer mixer;
+    mixer.setTimeline(timeline);
+    Muxer muxer(output.get());
+    const std::int64_t totalSamples = AudioDecoder::sampleAt(durationUs);
+    ExportResult result;
+    result.audioEncoder = QString::fromUtf8(audio->codec->name);
+    for (std::int64_t sample = 0; sample < totalSamples; sample += frameSize) {
+        mixer.mix(sample, interleaved.data(), frameSize);
+        av_frame_make_writable(sound.get());
+        if (wav) {
+            auto* pcm = reinterpret_cast<int16_t*>(sound->data[0]);
+            for (std::size_t i = 0; i < interleaved.size(); ++i) {
+                pcm[i] = static_cast<int16_t>(std::lround(std::clamp(interleaved[i], -1.0f, 1.0f) * 32767.0f));
+            }
+        } else {
+            auto* left = reinterpret_cast<float*>(sound->data[0]);
+            auto* right = reinterpret_cast<float*>(sound->data[1]);
+            for (int i = 0; i < frameSize; ++i) {
+                left[i] = interleaved[static_cast<std::size_t>(i) * 2];
+                right[i] = interleaved[static_cast<std::size_t>(i) * 2 + 1];
+            }
+        }
+        sound->pts = sample;
+        if ((code = muxer.encode(audio.get(), stream, sound.get())) < 0) {
+            result.error = QStringLiteral("Audio encoding failed: %1").arg(ffmpeg::Error::describe(code));
+            break;
+        }
+        if (progress && !progress(static_cast<double>(sample + frameSize) / static_cast<double>(totalSamples))) {
+            result.cancelled = true;
+            break;
+        }
+    }
+    if (result.error.isEmpty() && !result.cancelled) {
+        muxer.encode(audio.get(), stream, nullptr);
+        if ((code = av_write_trailer(output.get())) < 0) {
+            result.error = QStringLiteral("Cannot finish %1: %2").arg(path, ffmpeg::Error::describe(code));
+        }
+    }
+    output.reset();
+    if (!result.ok()) {
+        QFile::remove(path);
+    }
+    return result;
+}
 
 QSize Exporter::outputSize(QSize canvas, int maxShorterSide) {
     const int shorter = std::min(canvas.width(), canvas.height());

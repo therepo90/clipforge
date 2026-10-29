@@ -31,6 +31,9 @@ public:
 
     QSize sizeHint() const override;
 
+    // The files a tile drag carries (every selected tile); empty when the drag is not of tiles.
+    static QStringList draggedPaths(const QMimeData* mime);
+
 signals:
     void filesDropped(const QStringList& paths);
     void tilesMovedHere(const QStringList& paths);

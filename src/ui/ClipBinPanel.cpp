@@ -7,11 +7,14 @@
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
+#include <QDragEnterEvent>
 #include <QScrollArea>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
 
 namespace clipforge {
 
@@ -19,6 +22,52 @@ namespace {
 
 // The object name sections carry their group in, so the context menu knows which group a click was in.
 constexpr const char* kGroupProperty = "clipBinGroup";
+// Set while tiles are dragged over a drop target, for the style sheet's highlight.
+constexpr const char* kDropHoverProperty = "dropHover";
+
+// A button tiles can be dropped on: a group's header (also when the group is folded) and the "New group" zone.
+class TileDropButton final : public QToolButton {
+public:
+    TileDropButton(std::function<void(const QStringList&)> onDrop, QWidget* parent)
+        : QToolButton(parent), m_onDrop(std::move(onDrop)) {
+        setAcceptDrops(true);
+    }
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override {
+        if (MediaTileList::draggedPaths(event->mimeData()).isEmpty()) {
+            event->ignore();
+            return;
+        }
+        event->acceptProposedAction();
+        setHover(true);
+    }
+    void dragMoveEvent(QDragMoveEvent* event) override {
+        if (!MediaTileList::draggedPaths(event->mimeData()).isEmpty()) {
+            event->acceptProposedAction();
+        }
+    }
+    void dragLeaveEvent(QDragLeaveEvent*) override { setHover(false); }
+    void dropEvent(QDropEvent* event) override {
+        setHover(false);
+        const QStringList paths = MediaTileList::draggedPaths(event->mimeData());
+        if (paths.isEmpty()) {
+            return;
+        }
+        event->acceptProposedAction();
+        // Deferred: the drop arrives while the drag still runs inside a list about to be rebuilt.
+        QMetaObject::invokeMethod(parentWidget(), [onDrop = m_onDrop, paths] { onDrop(paths); }, Qt::QueuedConnection);
+    }
+
+private:
+    void setHover(bool hover) {
+        setProperty(kDropHoverProperty, hover);
+        style()->unpolish(this);
+        style()->polish(this);
+    }
+
+    std::function<void(const QStringList&)> m_onDrop;
+};
 
 } // namespace
 
@@ -62,11 +111,22 @@ void ClipBinPanel::rebuild() {
     for (const ClipBinGroup& group : m_groups) {
         addSection(group.name, group.name, group.paths, group.collapsed);
     }
-    // Without groups the bin is one plain grid; with groups, the ungrouped files get their own section.
+    // Without groups the bin is one plain grid; with groups, the ungrouped files get their own section (shown even
+    // when empty, so tiles can be dragged back out of a group).
     if (m_groups.isEmpty()) {
         addSection(QString(), QString(), ungrouped, false);
-    } else if (!ungrouped.isEmpty()) {
+    } else {
         addSection(QString(), tr("Ungrouped"), ungrouped, false);
+    }
+    if (!m_media.isEmpty()) {
+        auto* zone = new TileDropButton([this](const QStringList& paths) { createGroup(nextGroupName(), paths); }, m_page);
+        zone->setObjectName(QStringLiteral("newGroupZone"));
+        zone->setText(tr("+  New group: drop clips here"));
+        zone->setToolTip(tr("Drag clips here to put them in a new group, or click to make a group of the selected clips"));
+        zone->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        zone->setFocusPolicy(Qt::NoFocus);
+        connect(zone, &QToolButton::clicked, this, &ClipBinPanel::newGroupFromSelection);
+        m_sections->addWidget(zone);
     }
     m_sections->addStretch();
 
@@ -96,7 +156,7 @@ void ClipBinPanel::addSection(const QString& group, const QString& title, const 
     }
 
     if (!plain) {
-        auto* header = new QToolButton(m_page);
+        auto* header = new TileDropButton([this, group](const QStringList& dropped) { dropInto(dropped, group); }, m_page);
         header->setObjectName(QStringLiteral("groupHeader"));
         header->setProperty(kGroupProperty, group);
         header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -105,7 +165,8 @@ void ClipBinPanel::addSection(const QString& group, const QString& title, const 
         header->setChecked(!collapsed);
         header->setText(QStringLiteral("%1 %2   %3").arg(collapsed ? QStringLiteral("▸") : QStringLiteral("▾"), title).arg(paths.size()));
         header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        header->setToolTip(group.isEmpty() ? tr("Files that are in no group") : tr("Click to fold; right-click to rename or delete"));
+        header->setToolTip(group.isEmpty() ? tr("Files that are in no group: drop clips here to take them out of their group")
+                                           : tr("Click to fold; right-click to rename or delete; drop clips here to move them in"));
         header->setContextMenuPolicy(Qt::CustomContextMenu);
         header->setFocusPolicy(Qt::NoFocus);
         m_sections->addWidget(header);
@@ -136,7 +197,7 @@ void ClipBinPanel::addSection(const QString& group, const QString& title, const 
     connect(list, &MediaTileList::filesDropped, this, &ClipBinPanel::filesDropped);
     connect(list, &MediaTileList::tilesMovedHere, this, [this, group](const QStringList& moved) {
         // Deferred: the drag that delivered this still runs inside the list about to be rebuilt.
-        QMetaObject::invokeMethod(this, [this, moved, group] { moveToGroup(moved, group); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, moved, group] { dropInto(moved, group); }, Qt::QueuedConnection);
     });
     // One selection across all groups.
     connect(list, &QListWidget::itemSelectionChanged, this, [this, list] {
@@ -290,6 +351,29 @@ void ClipBinPanel::deleteGroup(const QString& name) {
                    m_groups.end());
     rebuild();
     emit contentsChanged();
+}
+
+void ClipBinPanel::dropInto(const QStringList& paths, const QString& group) {
+    // Library tiles are not in the bin yet: they come in first (MainWindow imports them), then join the group.
+    QStringList missing;
+    for (const QString& path : paths) {
+        if (mediaFor(path) == nullptr) {
+            missing.append(path);
+        }
+    }
+    if (!missing.isEmpty()) {
+        emit filesDropped(missing);
+    }
+    moveToGroup(paths, group);
+}
+
+QString ClipBinPanel::nextGroupName() const {
+    for (int n = static_cast<int>(m_groups.size()) + 1;; ++n) {
+        const QString name = tr("Group %1").arg(n);
+        if (std::none_of(m_groups.begin(), m_groups.end(), [&](const ClipBinGroup& g) { return g.name == name; })) {
+            return name;
+        }
+    }
 }
 
 void ClipBinPanel::newGroupFromSelection() {

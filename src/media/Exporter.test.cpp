@@ -119,6 +119,24 @@ private slots:
         QVERIFY2(qGray(frame.pixel(90, 30)) > 20, qPrintable(QString::number(qGray(frame.pixel(90, 30)))));
     }
 
+    void exportsTheMixAsWavOrM4a() {
+        TimelineEditor editor;
+        useCase(editor);
+        QTemporaryDir directory;
+
+        for (const QString name : {QStringLiteral("mix.wav"), QStringLiteral("mix.m4a")}) {
+            const QString path = directory.filePath(name);
+            const ExportResult result = Exporter::exportAudio(editor.timeline(), path, {});
+
+            QVERIFY2(result.ok(), qPrintable(result.error));
+            const ProbeResult produced = MediaProbe().probe(path);
+            QVERIFY2(produced.ok(), qPrintable(produced.error));
+            QVERIFY(!produced.info->video.has_value());
+            QCOMPARE(produced.info->audio->codec, name.endsWith(QStringLiteral(".wav")) ? QStringLiteral("pcm_s16le") : QStringLiteral("aac"));
+            QVERIFY2(std::llabs(produced.info->durationUs - 5 * kSecond) < kSecond / 5, qPrintable(QString::number(produced.info->durationUs)));
+        }
+    }
+
     void scalesTheCanvasToThePresetKeepingEvenSides() {
         QCOMPARE(Exporter::outputSize(QSize(1080, 1920), 720), QSize(720, 1280));
         QCOMPARE(Exporter::outputSize(QSize(1080, 1920), 1080), QSize(1080, 1920));

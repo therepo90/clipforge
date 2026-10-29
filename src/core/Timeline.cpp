@@ -93,6 +93,15 @@ ClipId Timeline::splitClip(ClipId id, std::int64_t atUs) {
     return insertClip(trackIndex, right);
 }
 
+bool Timeline::setClipAudio(ClipId id, const ClipAudio& audio) {
+    Clip* clip = find(id);
+    if (clip == nullptr) {
+        return false;
+    }
+    clip->audio = audio;
+    return true;
+}
+
 bool Timeline::trimClip(ClipId id, std::int64_t startUs, std::int64_t endUs) {
     Clip* target = find(id);
     if (target == nullptr || startUs < 0 || endUs <= startUs) {

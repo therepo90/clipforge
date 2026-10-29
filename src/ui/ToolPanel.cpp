@@ -33,6 +33,7 @@ ToolPanel::ToolPanel(QWidget* parent)
     layout->addWidget(m_tabs);
 
     connect(m_buttons, &QButtonGroup::idClicked, m_pages, &QStackedWidget::setCurrentIndex);
+    connect(m_pages, &QStackedWidget::currentChanged, this, [this](int index) { emit pageChanged(m_pages->widget(index)); });
 }
 
 void ToolPanel::addPage(const QString& title, const QIcon& icon, const QString& toolTip, QWidget* page) {
@@ -62,5 +63,7 @@ void ToolPanel::showPage(QWidget* page) {
         m_buttons->button(index)->setChecked(true);
     }
 }
+
+QWidget* ToolPanel::currentPage() const { return m_pages->currentWidget(); }
 
 } // namespace clipforge

@@ -23,6 +23,7 @@ endif()
 
 # Core: project model and media access. No widgets, so tests run without a display.
 add_library(clipforge_core STATIC
+    src/core/AudioEnvelope.cpp
     src/core/Callouts.cpp
     src/core/Compositor.cpp
     src/core/EditHistory.cpp
@@ -33,6 +34,7 @@ add_library(clipforge_core STATIC
     src/core/Timeline.cpp
     src/core/TimelineEditor.cpp
     src/media/AudioDecoder.cpp
+    src/media/AudioEffects.cpp
     src/media/AudioMixer.cpp
     src/media/AudioOutput.cpp
     src/media/Exporter.cpp
@@ -59,6 +61,7 @@ target_include_directories(clipforge_automation PUBLIC src)
 target_link_libraries(clipforge_automation PUBLIC clipforge_core Qt6::Core Qt6::Network)
 
 add_library(clipforge_ui STATIC
+    src/ui/AudioPanel.cpp
     src/ui/AutomationController.cpp
     src/ui/CalloutsPanel.cpp
     src/ui/ClipBinPanel.cpp
@@ -139,6 +142,7 @@ clipforge_add_ui_test(MainWindowIntegrationTest src/ui/MainWindow.integration.te
 clipforge_add_ui_test(ExporterTest src/media/Exporter.test.cpp)
 clipforge_add_ui_test(CompositorTest src/core/Compositor.test.cpp)
 clipforge_add_test(CalloutsTest src/core/Callouts.test.cpp)
+clipforge_add_test(AudioEnvelopeTest src/core/AudioEnvelope.test.cpp)
 clipforge_add_test(ProducePresetsTest src/media/ProducePresets.test.cpp)
 clipforge_add_test(McpServerTest src/automation/McpServer.test.cpp)
 target_link_libraries(McpServerTest PRIVATE clipforge_automation)
@@ -155,5 +159,6 @@ clipforge_add_test(FrameDecoderTest src/media/FrameDecoder.test.cpp)
 clipforge_add_test(FrameRendererTest src/media/FrameRenderer.test.cpp)
 clipforge_add_test(AudioDecoderTest src/media/AudioDecoder.test.cpp)
 clipforge_add_test(AudioMixerTest src/media/AudioMixer.test.cpp)
+clipforge_add_test(AudioEffectsTest src/media/AudioEffects.test.cpp)
 clipforge_add_test(WaveformCacheTest src/media/WaveformCache.test.cpp)
 clipforge_add_test(ThumbnailCacheTest src/media/ThumbnailCache.test.cpp)

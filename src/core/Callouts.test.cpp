@@ -67,6 +67,14 @@ private slots:
         QCOMPARE(Callouts::drawProgress(arrow, 1'000'000), 1.0);
     }
 
+    void fadesEveryNewCalloutInAndOut() {
+        for (const CalloutShape shape : Callouts::all()) {
+            const CalloutStyle style = Callouts::defaults(shape);
+            QCOMPARE(style.fadeInUs, Callouts::kDefaultFadeUs);
+            QCOMPARE(style.fadeOutUs, Callouts::kDefaultFadeUs);
+        }
+    }
+
     void givesTailsOnlyToBubbles() {
         for (const CalloutShape shape : Callouts::all()) {
             const bool bubble = shape == CalloutShape::SpeechBubble || shape == CalloutShape::ThoughtBubble;

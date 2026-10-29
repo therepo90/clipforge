@@ -1,5 +1,6 @@
 #include "ui/TimelineView.h"
 
+#include "core/AudioEnvelope.h"
 #include "core/Snapping.h"
 #include "core/Timecode.h"
 #include "core/TimelineEditor.h"
@@ -48,7 +49,11 @@ constexpr int kMinLabelSpacingPx = 110;
 constexpr int kMinorTicksPerMajor = 5;
 // Share of a video clip's body given to its sound.
 constexpr double kAudioStripShare = 0.38;
-// Space after the last clip, and the least the ruler shows on an empty project.
+// Audio mode: the volume line spans 0 % (strip bottom) to this volume (strip top); 100 % sits in the middle.
+constexpr double kVolumeDisplayMax = 2.0;
+constexpr double kAudioPointRadius = 4.5;
+constexpr int kVolumeLineGrabPx = 5;
+constexpr int kVolumeStripMargin = 4;// Space after the last clip, and the least the ruler shows on an empty project.
 constexpr std::int64_t kTrailingSpaceUs = 30 * Timecode::kMicrosecondsPerSecond;
 constexpr std::int64_t kMinVisibleUs = 180 * Timecode::kMicrosecondsPerSecond;
 // Ruler label steps in seconds; the smallest one that keeps labels kMinLabelSpacingPx apart wins.
@@ -217,6 +222,17 @@ void TimelineView::contextMenuEvent(QContextMenuEvent* event) {
             m_editor.selectClip(id, SelectMode::Replace);
         }
         menu = clipMenu(id);
+        if (m_audioMode && m_editor.timeline().clip(id)->hasAudio) {
+            menu->addSeparator();
+            const int point = audioPointAt(position, id);
+            if (point >= 0) {
+                menu->addAction(tr("Remove audio point"), this, [this, id, point] { m_editor.removeAudioPoint(id, point); });
+            }
+            menu->addAction(tr("Add audio point here"), this,
+                            [this, id, at = positionFor(position.x())] { m_editor.addAudioPoint(id, at); });
+            menu->addAction(tr("Remove all audio points"), this, [this, id] { m_editor.removeAudioPoints({id}); })
+                ->setEnabled(!m_editor.timeline().clip(id)->audio.points.isEmpty());
+        }
     } else {
         menu = trackMenu(track);
     }
@@ -300,6 +316,15 @@ QString TimelineView::toolTipAt(QPointF position) const {
     const Clip* clip = m_editor.timeline().clip(id);
     constexpr int fps = TimelineEditor::kFramesPerSecond;
     QString kind = clip->kind == ClipKind::Callout ? tr("Callout") : clip->hasVideo ? tr("Video") : tr("Audio");
+    if (m_audioMode && clip->hasAudio) {
+        const int volume = qRound(100 * AudioEnvelope::volumeAt(clip->audio.points, TimelineEditor::sourceAt(*clip, positionFor(position.x()))));
+        if (audioPointAt(position, id) >= 0) {
+            return tr("<b>Audio point</b>: volume %1 %<br>Drag to change · right-click to remove").arg(volume);
+        }
+        if (onVolumeLine(position, id)) {
+            return tr("<b>Volume</b> %1 %<br>Double-click to add an audio point · drag to move the whole line").arg(volume);
+        }
+    }
     if (edgeAt(position, id)) {
         return tr("Drag to trim · Shift: ripple trim");
     }
@@ -539,11 +564,13 @@ void TimelineView::paintClip(QPainter& painter, const Clip& clip, int track, std
     const QRectF body = box.adjusted(0, kClipTitleHeight, 0, 0);
     QRectF picture = body;
     if (clip.hasAudio) {
-        const double audioHeight = clip.hasVideo ? body.height() * kAudioStripShare : body.height();
-        const QRectF strip(body.left(), body.bottom() - audioHeight, body.width(), audioHeight);
+        const QRectF strip = audioStrip(clip, track);
         picture.setBottom(strip.top());
         painter.fillRect(strip, Colors::audioClip.darker(150));
         paintWaveform(painter, clip, strip.adjusted(0, 2, 0, -2));
+        if (m_audioMode) {
+            paintVolumeLine(painter, clip, strip);
+        }
     }
     if (clip.hasVideo && picture.height() > 4) {
         paintThumbnails(painter, clip, picture);
@@ -582,6 +609,182 @@ void TimelineView::paintClip(QPainter& painter, const Clip& clip, int track, std
     painter.restore();
 }
 
+void TimelineView::setAudioMode(bool on) {
+    if (m_audioMode != on) {
+        m_audioMode = on;
+        update();
+    }
+}
+
+QRectF TimelineView::audioStrip(const Clip& clip, int track) const {
+    const QRectF body(xFor(clip.startUs), trackTop(track) + kClipInset + kClipTitleHeight,
+                      static_cast<double>(clip.durationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
+                      kTrackHeight - 2 * kClipInset - kClipTitleHeight);
+    // In audio mode the sound takes the whole clip, so the line has room to be dragged.
+    const double height = clip.hasVideo && !m_audioMode ? body.height() * kAudioStripShare : body.height();
+    return {body.left(), body.bottom() - height, body.width(), height};
+}
+
+double TimelineView::yForVolume(const QRectF& strip, double volume) const {
+    const double top = strip.top() + kVolumeStripMargin;
+    const double bottom = strip.bottom() - kVolumeStripMargin;
+    return bottom - std::clamp(volume / kVolumeDisplayMax, 0.0, 1.0) * (bottom - top);
+}
+
+double TimelineView::volumeForY(const QRectF& strip, double y) const {
+    const double top = strip.top() + kVolumeStripMargin;
+    const double bottom = strip.bottom() - kVolumeStripMargin;
+    return std::clamp((bottom - y) / std::max(bottom - top, 1.0), 0.0, 1.0) * kVolumeDisplayMax;
+}
+
+const QVector<AudioPoint>& TimelineView::shownPoints(const Clip& clip) const {
+    const bool dragging = m_drag == DragMode::AudioPoint || m_drag == DragMode::AudioLine;
+    return dragging && m_dragStarted && clip.id == m_dragClip ? m_dragPoints : clip.audio.points;
+}
+
+QPoint TimelineView::volumeLinePoint(ClipId id, std::int64_t positionUs) const {
+    const Clip* clip = m_editor.timeline().clip(id);
+    if (clip == nullptr) {
+        return {};
+    }
+    const QRectF strip = audioStrip(*clip, m_editor.timeline().trackOf(id));
+    const double volume = AudioEnvelope::volumeAt(shownPoints(*clip), TimelineEditor::sourceAt(*clip, positionUs));
+    return {qRound(xFor(positionUs)), qRound(yForVolume(strip, volume))};
+}
+
+QPoint TimelineView::audioPointPosition(ClipId id, int index) const {
+    const Clip* clip = m_editor.timeline().clip(id);
+    if (clip == nullptr || index < 0 || index >= shownPoints(*clip).size()) {
+        return {};
+    }
+    const AudioPoint& point = shownPoints(*clip).at(index);
+    return volumeLinePoint(id, clip->startUs + point.sourceUs - clip->sourceInUs);
+}
+
+void TimelineView::paintVolumeLine(QPainter& painter, const Clip& clip, const QRectF& strip) const {
+    const QVector<AudioPoint>& points = shownPoints(clip);
+    const auto at = [&](std::int64_t sourceUs) {
+        const double x = xFor(clip.startUs + sourceUs - clip.sourceInUs);
+        return QPointF(x, yForVolume(strip, AudioEnvelope::volumeAt(points, sourceUs)));
+    };
+    const std::int64_t first = clip.sourceInUs;
+    const std::int64_t last = clip.sourceInUs + clip.durationUs;
+    QPolygonF line{at(first)};
+    for (const AudioPoint& point : points) {
+        if (point.sourceUs > first && point.sourceUs < last) {
+            line.append(at(point.sourceUs));
+        }
+    }
+    line.append(at(last));
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    // A faint band under the line shows the volume as an area, as the reference editor's audio editing does.
+    QPolygonF area = line;
+    area.append(QPointF(line.last().x(), strip.bottom()));
+    area.append(QPointF(line.first().x(), strip.bottom()));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(Colors::volumeLine.red(), Colors::volumeLine.green(), Colors::volumeLine.blue(), 40));
+    painter.drawPolygon(area);
+    painter.setPen(QPen(Colors::volumeLine, 2));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPolyline(line);
+    painter.setPen(QPen(Qt::white, 1.5));
+    painter.setBrush(Colors::volumeLine);
+    for (const AudioPoint& point : points) {
+        if (point.sourceUs >= first && point.sourceUs <= last) {
+            painter.drawEllipse(at(point.sourceUs), kAudioPointRadius, kAudioPointRadius);
+        }
+    }
+    painter.restore();
+}
+
+int TimelineView::audioPointAt(QPointF position, ClipId id) const {
+    const Clip* clip = m_editor.timeline().clip(id);
+    if (clip == nullptr || !clip->hasAudio) {
+        return -1;
+    }
+    for (int index = 0; index < clip->audio.points.size(); ++index) {
+        const QPoint point = audioPointPosition(id, index);
+        if (QLineF(position, point).length() <= kAudioPointRadius + 3) {
+            return index;
+        }
+    }
+    return -1;
+}
+
+bool TimelineView::onVolumeLine(QPointF position, ClipId id) const {
+    const Clip* clip = m_editor.timeline().clip(id);
+    if (clip == nullptr || !clip->hasAudio || !audioStrip(*clip, m_editor.timeline().trackOf(id)).contains(position)) {
+        return false;
+    }
+    return std::abs(position.y() - volumeLinePoint(id, positionFor(position.x())).y()) <= kVolumeLineGrabPx;
+}
+
+bool TimelineView::pressOnVolumeLine(QPointF position, ClipId id) {
+    const Clip* clip = m_editor.timeline().clip(id);
+    if (clip == nullptr || !clip->hasAudio || m_editor.timeline().track(m_editor.timeline().trackOf(id)).locked) {
+        return false;
+    }
+    const int index = audioPointAt(position, id);
+    if (index < 0 && !onVolumeLine(position, id)) {
+        return false;
+    }
+    m_dragClip = id;
+    m_dragPoints = clip->audio.points;
+    m_dragPointIndex = index;
+    m_drag = index >= 0 ? DragMode::AudioPoint : DragMode::AudioLine;
+    m_dragBasePoints = clip->audio.points.isEmpty() ? QVector<AudioPoint>{{clip->sourceInUs, 1.0}} : clip->audio.points;
+    m_dragStartVolume = AudioEnvelope::volumeAt(clip->audio.points, TimelineEditor::sourceAt(*clip, positionFor(position.x())));
+    if (!m_editor.selection().contains(id)) {
+        m_editor.selectClip(id, SelectMode::Replace);
+    }
+    return true;
+}
+
+void TimelineView::updateVolumeDrag(QPointF position) {
+    const Clip* clip = m_editor.timeline().clip(m_dragClip);
+    if (clip == nullptr) {
+        return;
+    }
+    const QRectF strip = audioStrip(*clip, m_editor.timeline().trackOf(m_dragClip));
+    const double volume = volumeForY(strip, position.y());
+    if (m_drag == DragMode::AudioPoint) {
+        // A point moves between its neighbours and stays inside the clip.
+        const QVector<AudioPoint>& base = clip->audio.points;
+        std::int64_t earliest = clip->sourceInUs;
+        std::int64_t latest = clip->sourceInUs + clip->durationUs;
+        if (m_dragPointIndex > 0) {
+            earliest = std::max(earliest, base.at(m_dragPointIndex - 1).sourceUs + 1);
+        }
+        if (m_dragPointIndex + 1 < base.size()) {
+            latest = std::min(latest, base.at(m_dragPointIndex + 1).sourceUs - 1);
+        }
+        const std::int64_t source = std::clamp(TimelineEditor::sourceAt(*clip, positionFor(position.x())), earliest, std::max(earliest, latest));
+        m_dragPoints = base;
+        m_dragPoints[m_dragPointIndex] = {source, volume};
+    } else {
+        // The whole line moves up or down in proportion.
+        const double factor = volume / std::max(m_dragStartVolume, 0.01);
+        m_dragPoints.clear();
+        for (const AudioPoint& point : m_dragBasePoints) {
+            m_dragPoints.append({point.sourceUs, std::clamp(point.volume * factor, 0.0, AudioEnvelope::kMaxVolume)});
+        }
+    }
+    update();
+}
+
+void TimelineView::mouseDoubleClickEvent(QMouseEvent* event) {
+    const QPointF position = event->position();
+    int track = -1;
+    const ClipId id = m_audioMode && position.x() >= kHeaderWidth ? clipAt(position, &track) : 0;
+    const Clip* clip = id != 0 ? m_editor.timeline().clip(id) : nullptr;
+    if (clip != nullptr && clip->hasAudio && !m_editor.timeline().track(track).locked && audioStrip(*clip, track).contains(position)) {
+        m_drag = DragMode::None;
+        m_editor.addAudioPoint(id, positionFor(position.x()));
+        return;
+    }
+    QWidget::mouseDoubleClickEvent(event);
+}
 void TimelineView::paintThumbnails(QPainter& painter, const Clip& clip, const QRectF& area) const {
     const Thumbnails* thumbnails = m_thumbnails != nullptr ? m_thumbnails->thumbnails(clip.mediaPath) : nullptr;
     if (thumbnails == nullptr || thumbnails->frames.isEmpty()) {
@@ -628,7 +831,9 @@ void TimelineView::paintWaveform(QPainter& painter, const Clip& clip, const QRec
         for (qsizetype i = std::max<qsizetype>(first, 0); i < std::min(last, waveform->peaks.size()); ++i) {
             peak = std::max(peak, waveform->peaks.at(i));
         }
-        const double extent = std::max(0.5, std::sqrt(peak) * halfHeight);
+        // The waveform follows the volume line, so fades and silenced parts show.
+        const double volume = AudioEnvelope::volumeAt(shownPoints(clip), static_cast<std::int64_t>(fromUs));
+        const double extent = std::clamp(std::sqrt(peak) * halfHeight * volume, 0.5, halfHeight);
         painter.drawLine(QPointF(x, centre - extent), QPointF(x, centre + extent));
     }
     painter.restore();
@@ -758,6 +963,10 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
     int clipTrack = -1;
     const ClipId id = clipAt(position, &clipTrack);
     if (id != 0) {
+        // In audio mode the volume line and its points come before moving and trimming the clip.
+        if (m_audioMode && pressOnVolumeLine(position, id)) {
+            return;
+        }
         pressOnClip(event, id, clipTrack);
         return;
     }
@@ -834,6 +1043,10 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event) {
         break;
     case DragMode::Marquee:
         updateMarquee(position);
+        break;
+    case DragMode::AudioPoint:
+    case DragMode::AudioLine:
+        updateVolumeDrag(position);
         break;
     case DragMode::None:
         break;
@@ -928,7 +1141,9 @@ void TimelineView::mouseReleaseEvent(QMouseEvent* event) {
         return;
     }
     m_dragStarted = false;
-    if (drag == DragMode::Move) {
+    if (drag == DragMode::AudioPoint || drag == DragMode::AudioLine) {
+        m_editor.setAudioPoints(m_dragClip, m_dragPoints);
+    } else if (drag == DragMode::Move) {
         m_editor.moveClips(m_dragClips, m_moveTrackDelta, m_moveTimeDelta, m_ripple);
     } else if (drag == DragMode::TrimStart || drag == DragMode::TrimEnd) {
         m_editor.trimClip(m_dragClip, drag == DragMode::TrimStart ? ClipEdge::Start : ClipEdge::End, m_trimUs, m_ripple);
@@ -1002,7 +1217,11 @@ void TimelineView::updateCursor(QPointF position) {
         return;
     }
     const ClipId id = position.y() >= kRulerHeight && position.x() >= kHeaderWidth ? clipAt(position) : 0;
-    if (id != 0) {
+    if (id != 0 && m_audioMode && audioPointAt(position, id) >= 0) {
+        setCursor(Qt::SizeAllCursor);
+    } else if (id != 0 && m_audioMode && onVolumeLine(position, id)) {
+        setCursor(Qt::SizeVerCursor);
+    } else if (id != 0) {
         setCursor(edgeAt(position, id) ? Qt::SizeHorCursor : Qt::OpenHandCursor);
     } else {
         setCursor(Qt::ArrowCursor);

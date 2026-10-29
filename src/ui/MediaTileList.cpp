@@ -223,6 +223,19 @@ QMimeData* MediaTileList::mimeData(const QList<QListWidgetItem*>& items) const {
     return mime;
 }
 
+QStringList MediaTileList::draggedPaths(const QMimeData* mime) {
+    if (!mime->hasFormat(QString::fromLatin1(TimelineView::kMediaMimeType))) {
+        return {};
+    }
+    QByteArray payload = mime->data(QString::fromLatin1(TimelineView::kMediaMimeType));
+    QDataStream stream(&payload, QIODevice::ReadOnly);
+    QString first;
+    qint64 duration = 0;
+    QStringList all;
+    stream >> first >> duration >> all;
+    return all.isEmpty() && !first.isEmpty() ? QStringList{first} : all;
+}
+
 bool MediaTileList::acceptsDrop(const QDropEvent* event) const {
     if (!localFiles(event->mimeData()).isEmpty()) {
         return true;
@@ -276,14 +289,8 @@ void MediaTileList::dropEvent(QDropEvent* event) {
         return;
     }
     if (acceptsDrop(event)) {
-        QByteArray payload = event->mimeData()->data(QString::fromLatin1(TimelineView::kMediaMimeType));
-        QDataStream stream(&payload, QIODevice::ReadOnly);
-        QString first;
-        qint64 duration = 0;
-        QStringList all;
-        stream >> first >> duration >> all;
         event->acceptProposedAction();
-        emit tilesMovedHere(all.isEmpty() ? QStringList{first} : all);
+        emit tilesMovedHere(draggedPaths(event->mimeData()));
     }
 }
 

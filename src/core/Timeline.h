@@ -51,6 +51,8 @@ public:
     ClipId splitClip(ClipId id, std::int64_t atUs);
     // New timeline bounds of the clip; the source in-point follows the start.
     bool trimClip(ClipId id, std::int64_t startUs, std::int64_t endUs);
+    // Replaces a clip's volume line and audio enhancements; false for an unknown clip.
+    bool setClipAudio(ClipId id, const ClipAudio& audio);
 
     // Removes what lies in the range on unlocked tracks, cutting clips at its edges. With closeGap, what
     // follows moves left by the range's length (Cut); without, a gap stays (Delete).

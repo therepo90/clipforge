@@ -15,6 +15,8 @@ public:
     using Progress = std::function<bool(double)>;
 
     static ExportResult run(const Timeline& timeline, const ExportSettings& settings, const Progress& progress);
+    // Export audio as (Ctrl+D): the timeline's mix alone, as .wav (16-bit PCM) or .m4a (AAC) by the path's extension.
+    static ExportResult exportAudio(const Timeline& timeline, const QString& path, const Progress& progress);
 
     // The canvas scaled down so its shorter side is at most maxShorterSide, with even dimensions.
     static QSize outputSize(QSize canvas, int maxShorterSide);

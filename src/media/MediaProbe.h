@@ -8,6 +8,8 @@ namespace clipforge {
 class MediaProbe final {
 public:
     ProbeResult probe(const QString& path) const;
+    // A picture has video but no length; a video has both; anything else with sound is audio.
+    static MediaType typeOf(const MediaInfo& media);
 };
 
 } // namespace clipforge

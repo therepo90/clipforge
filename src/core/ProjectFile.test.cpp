@@ -24,6 +24,10 @@ ProjectData sampleProject(const QString& mediaPath) {
     video.sourceInUs = kSecond;
     video.mediaDurationUs = 10 * kSecond;
     video.hasAudio = true;
+    video.audio.points = {{kSecond, 0.0}, {2 * kSecond, 1.5}};
+    video.audio.leveling = VolumeLeveling::Medium;
+    video.audio.noiseRemoval = true;
+    video.audio.noiseSensitivity = 0.7;
     project.timeline.insertClip(0, video);
     project.timeline.addTrack();
     Clip callout;
@@ -71,6 +75,7 @@ private slots:
         QCOMPARE(video.sourceInUs, kSecond);
         QCOMPARE(video.durationUs, 4 * kSecond);
         QCOMPARE(QDir::cleanPath(video.mediaPath), QDir::cleanPath(media));
+        QCOMPARE(video.audio, saved.timeline.track(0).clips.at(0).audio);
         QCOMPARE(loaded->timeline.track(1).clips.at(0).kind, ClipKind::Callout);
         QCOMPARE(loaded->timeline.track(1).clips.at(0).text, QStringLiteral("Hello"));
         const CalloutStyle& style = loaded->timeline.track(1).clips.at(0).callout;

@@ -17,3 +17,4 @@ rewritten; they are marked `Superseded by NNNN` or `Amended by NNNN`.
 | [0010](0010-clip-bin-groups-library-and-workspace.md) | Clip Bin groups, the Library and the Clipforge folder | Accepted |
 | [0011](0011-mcp-automation.md) | Driving the app from agents over MCP | Accepted |
 | [0012](0012-timeline-callouts-presets-and-library-art.md) | Timeline navigation, Camtasia-style callouts, YouTube presets and generated Library art | Accepted |
+| [0013](0013-audio-tab-and-audio-editing.md) | The Audio tab, audio points and audio enhancements; Clip Bin drops, Library sections | Accepted |

@@ -48,6 +48,9 @@ QWidget#clipBinPage, QScrollArea#clipBinScroll { background: %panel%; }
 QToolButton#groupHeader { background: %raised%; color: %text%; border: none; border-radius: 6px; padding: 6px 10px; font-weight: 600; text-align: left; }
 QToolButton#groupHeader:hover { background: %hover%; }
 QToolButton#groupHeader:!checked { color: %textMuted%; }
+QToolButton#newGroupZone { background: transparent; color: %textMuted%; border: 1px dashed %border%; border-radius: 6px; padding: 10px; }
+QToolButton#newGroupZone:hover { color: %text%; border-color: %accent%; }
+QToolButton#groupHeader[dropHover="true"], QToolButton#newGroupZone[dropHover="true"] { background: %accent%; color: white; border-color: %accent%; }
 QListWidget#clipBin::item { border-radius: 6px; padding: 4px; color: %text%; }
 QListWidget#clipBin::item:hover { background: %raised%; }
 QListWidget#clipBin::item:selected { background: %accent%; color: white; }

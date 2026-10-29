@@ -284,6 +284,30 @@ void draw(QPainter& p, IconKind kind, const QColor& color) {
     case IconKind::Folder:
         p.drawPolygon(QPolygonF{QPointF(3, 6), QPointF(9, 6), QPointF(11, 8), QPointF(21, 8), QPointF(21, 19), QPointF(3, 19)});
         break;
+    case IconKind::VolumeUp:
+    case IconKind::VolumeDown:
+    case IconKind::Silence:
+        // A small speaker with +, − or a cross beside it.
+        p.drawPolygon(QPolygonF{QPointF(2, 9), QPointF(6, 9), QPointF(11, 5), QPointF(11, 19), QPointF(6, 15), QPointF(2, 15)});
+        if (kind == IconKind::Silence) {
+            p.drawLine(QPointF(15, 9), QPointF(21, 15));
+            p.drawLine(QPointF(15, 15), QPointF(21, 9));
+        } else {
+            p.drawLine(QPointF(15, 12), QPointF(21, 12));
+        }
+        if (kind == IconKind::VolumeUp) {
+            p.drawLine(QPointF(18, 9), QPointF(18, 15));
+        }
+        break;
+    case IconKind::FadeIn:
+    case IconKind::FadeOut: {
+        // A ramp over a baseline: rising for a fade in, falling for a fade out.
+        p.drawLine(QPointF(3, 19), QPointF(21, 19));
+        const bool in = kind == IconKind::FadeIn;
+        p.drawLine(QPointF(3, in ? 19 : 6), QPointF(14, in ? 6 : 19));
+        p.drawLine(QPointF(in ? 14 : 3, 6), QPointF(in ? 21 : 3, 6));
+        break;
+    }
     }
 }
 

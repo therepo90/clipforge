@@ -10,6 +10,13 @@ ProbeResult failure(const QString& message) { return ProbeResult{std::nullopt, m
 
 } // namespace
 
+MediaType MediaProbe::typeOf(const MediaInfo& media) {
+    if (!media.video) {
+        return MediaType::Audio;
+    }
+    return media.durationUs > 0 ? MediaType::Video : MediaType::Image;
+}
+
 ProbeResult MediaProbe::probe(const QString& path) const {
     AVFormatContext* raw = nullptr;
     // FFmpeg takes UTF-8 paths on every platform, including Windows.

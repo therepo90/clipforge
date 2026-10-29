@@ -61,9 +61,9 @@ ctest --test-dir "$root\build\windows" -C Debug --timeout 180    # all tests (17
 
 | Layer | Files | What |
 |---|---|---|
-| core (no FFmpeg, no widgets; Qt Core/Gui only) | `src/core` | `Timeline` (tracks of non-overlapping `Clip`s; checked ops return false/0 and change nothing; canvas size; track `locked`/`enabled`), `TimelineModels.h` (Clip, Track, CalloutStyle, CalloutShape, TimeRange…), `TimelineEditor` (QObject: every user action, selection, playhead + in/out range, clipboard, `EditHistory` undo by whole-timeline snapshots, `revision()` for unsaved state), `Callouts` (tool defaults/names/fades), `Compositor` (draws a canvas frame: fitted video + callouts incl. blur/spotlight; shared by preview and Produce), `Playback` (clock; audio device is the clock when sound plays), `ProjectFile` (*.cfproj JSON, relative+absolute media paths, QSaveFile), `ProjectModels.h` (ProjectData, ClipBinGroup), `Snapping`, `Timecode` |
-| media (only place with FFmpeg headers, via internal `Ffmpeg.h` RAII) | `src/media` | `MediaProbe`, `FrameDecoder` (decode frame at time, keeps decoding forward < 2 s), `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float by sample index; seeks 100 ms early for AAC), `AudioMixer` (all enabled tracks), `AudioOutput` (QAudioSink pull mode, `playedUs` = clock), `WaveformCache`, `ThumbnailCache` (filmstrips, Qt Concurrent), `Exporter` (Produce: compose each frame → YUV → first encoder that opens of NVENC/QSV/AMF/MF/OpenH264/MPEG-4, AAC, MP4 +faststart; a canvas of another shape than the frame goes through `Compositor::fillFrame`), `ProducePresets` (YouTube 1920×1080 / Short 1080×1920 at 12 Mbit/s, MP4-only capped presets; ids for MCP) |
-| ui | `src/ui` | `MainWindow` (actions with tooltips naming keys, menus, projects + Recent projects, Clip Bin preview mode `SourcePreview`, Produce flow + "Production complete" with Open folder / Play video), `TimelinePanel`/`TimelineView` (custom-painted Camtasia-like timeline: filmstrips, waveform strips, title bars, eye/lock per track, playhead head with green/red pill handles, snapping with guide line, tooltips, drops), `PreviewPanel` (+ `ScrubBar`: click jumps) / `FrameView` (canvas; pick, move, resize callouts with 8 handles), `ClipBinPanel` (groups as sections; context menus) + `MediaTileList` (tile grid, drag source/target), `LibraryPanel`, `CalloutsPanel` (tool gallery + properties), `ProduceDialog`, `ShortcutsDialog`, `ToolPanel`, `Theme` (`Colors` + style sheet with `%token%` colours), `Icons` (all icons drawn in code), `Workspace` (~/Clipforge), `UiModels.h` |
+| core (no FFmpeg, no widgets; Qt Core/Gui only) | `src/core` | `Timeline` (tracks of non-overlapping `Clip`s; checked ops return false/0 and change nothing; canvas size; track `locked`/`enabled`), `TimelineModels.h` (Clip, Track, CalloutStyle, CalloutShape, TimeRange…), `TimelineEditor` (QObject: every user action, selection, playhead + in/out range, clipboard, `EditHistory` undo by whole-timeline snapshots, `revision()` for unsaved state), `Callouts` (tool defaults/names/fades), `AudioEnvelope` (volume line: audio points in source time; scale/fade/silence a range; leveling names), `Compositor` (draws a canvas frame: fitted video + callouts incl. blur/spotlight; shared by preview and Produce), `Playback` (clock; audio device is the clock when sound plays), `ProjectFile` (*.cfproj JSON, relative+absolute media paths, QSaveFile), `ProjectModels.h` (ProjectData, ClipBinGroup), `Snapping`, `Timecode` |
+| media (only place with FFmpeg headers, via internal `Ffmpeg.h` RAII) | `src/media` | `MediaProbe`, `FrameDecoder` (decode frame at time, keeps decoding forward < 2 s), `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float by sample index; seeks 100 ms early for AAC), `AudioMixer` (all enabled tracks; each clip through its volume line, `NoiseRemover` and `VolumeLeveler` from `AudioEffects`), `Exporter::exportAudio` (Export audio as: .m4a/.wav), `AudioOutput` (QAudioSink pull mode, `playedUs` = clock), `WaveformCache`, `ThumbnailCache` (filmstrips, Qt Concurrent), `Exporter` (Produce: compose each frame → YUV → first encoder that opens of NVENC/QSV/AMF/MF/OpenH264/MPEG-4, AAC, MP4 +faststart; a canvas of another shape than the frame goes through `Compositor::fillFrame`), `ProducePresets` (YouTube 1920×1080 / Short 1080×1920 at 12 Mbit/s, MP4-only capped presets; ids for MCP) |
+| ui | `src/ui` | `MainWindow` (actions with tooltips naming keys, menus, projects + Recent projects, Clip Bin preview mode `SourcePreview`, Produce flow + "Production complete" with Open folder / Play video), `TimelinePanel`/`TimelineView` (custom-painted Camtasia-like timeline: filmstrips, waveform strips, title bars, eye/lock per track, playhead head with green/red pill handles, snapping with guide line, tooltips, drops), `PreviewPanel` (+ `ScrubBar`: click jumps) / `FrameView` (canvas; pick, move, resize callouts with 8 handles), `ClipBinPanel` (groups as sections; tiles drop on group headers, Ungrouped, "+ New group"; context menus) + `MediaTileList` (tile grid, drag source/target), `LibraryPanel` (sections Images/Video/Audio by `MediaProbe::typeOf`), `CalloutsPanel` (tool gallery + properties), `AudioPanel` (Audio tab; while shown `TimelineView` is in audio mode: volume lines, audio points), `ProduceDialog`, `ShortcutsDialog`, `ToolPanel`, `Theme` (`Colors` + style sheet with `%token%` colours), `Icons` (all icons drawn in code), `Workspace` (~/Clipforge), `UiModels.h` |
 | app | `src/app` | `main.cpp` (composition root, `clipforge.rc` icon, sets the automation pipe), `Mcp.main.cpp` (`clipforge-mcp.exe`, stdio), `IconExport.main.cpp` |
 | automation (Qt Core + Network, no widgets; ADR 0011) | `src/automation` | `AutomationTools` (the MCP tool list + pipe name `clipforge-automation-<user>`), `AutomationModels.h` (result + pipe protocol keys), `McpServer` (JSON-RPC 2.0 over an `AppConnection`), `PipeConnection` (bridge's blocking QLocalSocket client, starts clipforge.exe), `AutomationServer` (app's QLocalServer; refuses a name another Clipforge answers on) |
 | ui ↔ automation | `src/ui/AutomationController` | runs each tool on the GUI thread through `TimelineEditor`, `ClipBinPanel` and MainWindow project/produce code (`friend` of MainWindow); never a dialog, never sound |
@@ -97,6 +97,10 @@ A new user action that agents should have gets a tool: definition in `Automation
 - **Never run a Debug Qt exe by hand without its plugins** (`QT_PLUGIN_PATH`): a missing platform plugin is a
   qFatal → abort → the CRT "Debug Error!" window on the owner's desktop (happened with `clipforge-icon-export`, which
   now uses `QCoreApplication` and needs no plugin). Tools that only paint images use `QCoreApplication`.
+- PowerShell text replacement scripts: `R` is a built-in alias (Invoke-History) – don't name a helper `R`; backticks
+  in double-quoted strings are escapes (Markdown code spans break), and `\"` is not an escape. Prefer the Edit tool.
+- Window tests act like the user (`window.editor()` is const): select by clicking, undo with Ctrl+Z, drops by sending
+  QDrag events with the `TimelineView::kMediaMimeType` payload (`Editor::dropTiles`).
 - QListView double-click needs a press first (`mouseClick` then `mouseDClick` in tests).
 - ClipBin sections are rebuilt; old widgets are unparented immediately before `deleteLater` (else `findChild` finds them).
 - Tests must not write the user's QSettings (use `settingsFile`).
@@ -109,21 +113,21 @@ A new user action that agents should have gets a tool: definition in `Automation
 ## State (2026-10-29, late)
 
 Committed (`main`): 4cd21fb editor/preview/audio, 824db6f callouts+canvas+Produce, 970bdfe projects/look/icon/Clip Bin,
-c8da7b0 callout tools, Clip Bin groups, Library, MCP.
+c8da7b0 callout tools, Clip Bin groups, Library, MCP, 7a80ca9 timeline/callouts/presets/Library art (ADR 0012).
 
-**Uncommitted, built and tested (20/20 test executables pass), ADR 0012:** timeline that scrolls under a fixed ruler,
-click on empty space moves the playhead, selection box, track and clip context menus, track names · Camtasia 8
-callout gallery (bubbles with tails, glossy arrow, sketch motion, keystrokes, themes, shadow, glossy fill) · four
-placeholder tabs removed · comic play-button app icon · YouTube / YouTube Short presets with the blurred fill
-(`ProducePresets`, `Compositor::fillFrame`, MCP `produce` `preset`) · generated Library art and music
-(`tools/library_assets.py`) · MCP how-to video (`tools/mcp_demo.py`, `docs/media/`) · desktop shortcut script.
-See HANDOFF.md section 6 for what was looked at by eye.
+**Uncommitted, built and tested (22/22 test executables pass), ADR 0013:** the Audio tab (`AudioPanel`: Volume
+up/down, Fade in/out, Silence, Remove all audio points, volume leveling, noise removal, Export audio as) and audio
+mode on the timeline (volume lines, audio points: double-click adds, drag moves, right-click removes) · `ClipAudio`
+in the model and projects · `AudioEnvelope`, `AudioEffects` (`VolumeLeveler`, `NoiseRemover`), mixer applies them ·
+`Exporter::exportAudio` (Ctrl+D) · MCP `edit_audio`, `set_audio_points`, `set_audio_enhancements`, `export_audio` ·
+Clip Bin drops on group headers / Ungrouped / "+ New group" · Library sections Images/Video/Audio · callouts fade
+0.5 s by default · taller default timeline. See HANDOFF.md section 7.
 
 ## Next steps
 
 1. Wait for "zrób commit".
 2. Small UI follow-ups: the timeline does not zoom to fit after an agent (or a drop) makes the project longer than
-   the view; durations under a second show as 00:00:00 in tiles; the timeline area is short in the default layout.
-3. Later: recording (Windows.Graphics.Capture, cursor recorded separately), extend frame, stitch, markers,
-   audio while scrubbing, volume, editing dimensions dialog, layering images with alpha over video, macOS,
-   installer + licence notices (TODO.md).
+   the view; durations under a second show as 00:00:00 in tiles.
+3. Better noise removal (spectral, TODO.md). Later: recording (Windows.Graphics.Capture, cursor recorded
+   separately), extend frame, stitch, markers, audio while scrubbing, editing dimensions dialog, layering images
+   with alpha over video, macOS, installer + licence notices (TODO.md).

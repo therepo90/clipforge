@@ -46,6 +46,15 @@ public:
     int scrollY() const { return m_scrollY; }
     int maxScrollY() const;
 
+    // Audio editing (the Audio tab is open): clips with sound show their volume line with audio points to drag;
+    // double-click the line adds a point. Moving and trimming clips works as usual away from the line.
+    void setAudioMode(bool on);
+    bool audioMode() const { return m_audioMode; }
+    // Widget coordinates of a clip's volume line at a timeline position, and of one of its audio points (tests aim
+    // with these).
+    QPoint volumeLinePoint(ClipId id, std::int64_t positionUs) const;
+    QPoint audioPointPosition(ClipId id, int index) const;
+
     // The actions the clip context menu offers (cut, copy, paste, delete, split), owned by the window.
     void setClipMenuActions(const QList<QAction*>& actions);
     // The context menus; the caller owns the menu. Public so tests can trigger their entries.
@@ -84,6 +93,7 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -94,7 +104,8 @@ protected:
 
 private:
     // Marquee: pressed on empty track space; a click moves the playhead there, a drag selects the clips it touches.
-    enum class DragMode { None, Playhead, RangeIn, RangeOut, Move, TrimStart, TrimEnd, Marquee };
+    // AudioPoint drags one point of a volume line, AudioLine the whole line up or down.
+    enum class DragMode { None, Playhead, RangeIn, RangeOut, Move, TrimStart, TrimEnd, Marquee, AudioPoint, AudioLine };
 
     void onEditorChanged();
     void paintRuler(QPainter& painter) const;
@@ -107,7 +118,19 @@ private:
     void paintWaveform(QPainter& painter, const Clip& clip, const QRectF& area) const;
     void paintPlayhead(QPainter& painter) const;
     void paintDropGhost(QPainter& painter) const;
-
+    void paintVolumeLine(QPainter& painter, const Clip& clip, const QRectF& strip) const;
+    // Starts dragging a point or the line in audio mode; false when the press is elsewhere.
+    bool pressOnVolumeLine(QPointF position, ClipId id);
+    void updateVolumeDrag(QPointF position);
+    // The points shown for a clip: while one is being dragged, the dragged copy.
+    const QVector<AudioPoint>& shownPoints(const Clip& clip) const;
+    // Where a clip draws its sound: the lower strip of a video clip, or (in audio mode) its whole body.
+    QRectF audioStrip(const Clip& clip, int track) const;
+    double yForVolume(const QRectF& strip, double volume) const;
+    double volumeForY(const QRectF& strip, double y) const;
+    // Hit testing in audio mode: the point under the mouse (-1 for none), or whether the line is.
+    int audioPointAt(QPointF position, ClipId id) const;
+    bool onVolumeLine(QPointF position, ClipId id) const;
     void pressOnClip(QMouseEvent* event, ClipId id, int track);
     void updateMove(QPointF position, Qt::KeyboardModifiers modifiers);
     void updateTrim(QPointF position, Qt::KeyboardModifiers modifiers);
@@ -160,6 +183,12 @@ private:
     bool m_ripple = false;
     std::int64_t m_trimUs = 0;
 
+    bool m_audioMode = false;
+    QVector<AudioPoint> m_dragPoints;
+    // The points when the line drag started (an empty line becomes one point at full volume).
+    QVector<AudioPoint> m_dragBasePoints;
+    int m_dragPointIndex = -1;
+    double m_dragStartVolume = 1.0;
     bool m_snapping = true;
     bool m_snapToEdges = true;
     bool m_snapToPlayhead = true;

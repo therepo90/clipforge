@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QSet>
 
+#include <functional>
+
 namespace clipforge {
 
 // Everything the user does to the timeline, with the rules of the reference editor (docs/camtasia8-behaviour.md):
@@ -92,6 +94,25 @@ public:
     // Drags one edge of a clip to positionUs. With ripple, later clips on the track follow the change.
     bool trimClip(ClipId id, ClipEdge edge, std::int64_t positionUs, bool ripple, bool commit = true);
 
+    // Audio tab. Each edit works on the clips with sound among `clips` (empty = all clips with sound in `range`),
+    // within `range` (empty = the whole clips); clips on locked tracks are left alone. They return false when there
+    // was nothing to change. One undo step each.
+    bool changeVolume(const QSet<ClipId>& clips, TimeRange range, double factor);
+    bool fadeAudio(const QSet<ClipId>& clips, TimeRange range, bool fadeIn);
+    bool silenceAudio(const QSet<ClipId>& clips, TimeRange range);
+    // The audio points (dragged on the timeline's volume line, or set by an agent).
+    void setAudioPoints(ClipId id, const QVector<AudioPoint>& points);
+    // A point on the volume line at a timeline position, at the volume the line has there.
+    void addAudioPoint(ClipId id, std::int64_t positionUs);
+    void removeAudioPoint(ClipId id, int index);
+    void removeAudioPoints(const QSet<ClipId>& clips);
+    void setVolumeLeveling(const QSet<ClipId>& clips, VolumeLeveling leveling);
+    void setNoiseRemoval(const QSet<ClipId>& clips, bool enabled, double sensitivity);
+    // The clips the audio edits would change.
+    QVector<ClipId> audioTargets(const QSet<ClipId>& clips, TimeRange range) const;
+    // Where in its media a clip is at a timeline position.
+    static std::int64_t sourceAt(const Clip& clip, std::int64_t positionUs) { return clip.sourceInUs + positionUs - clip.startUs; }
+
     void undo();
     void redo();
     bool canUndo() const { return m_history.canUndo(); }
@@ -109,6 +130,11 @@ private:
     QVector<ClipboardItem> selectedClips() const;
     void splitTracks(bool onlySelected);
     bool isLocked(ClipId id) const;
+    // Applies change(clip audio, from, to in source time) to each audio target; commits when anything changed.
+    bool editAudio(const QSet<ClipId>& clips, TimeRange range,
+                   const std::function<void(ClipAudio&, std::int64_t, std::int64_t)>& change);
+    // Applies change to each clip with sound among ids that is not locked; commits when anything changed.
+    void editClipAudio(const QSet<ClipId>& ids, const std::function<void(ClipAudio&)>& change);
 
     Timeline m_timeline;
     EditHistory m_history;

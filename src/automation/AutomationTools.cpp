@@ -1,5 +1,6 @@
 #include "automation/AutomationTools.h"
 
+#include "automation/AutomationModels.h"
 #include "core/Callouts.h"
 
 #include <QJsonObject>
@@ -108,6 +109,40 @@ QJsonArray AutomationTools::definitions() {
                  return properties;
              }(),
              {"clip_id"}),
+        tool("edit_audio",
+             "Audio tab: changes the sound of clips like the Volume up / Volume down / Fade in / Fade out / Silence buttons. "
+             "Works on clip_ids (whole clips) and/or between start_seconds and end_seconds on the timeline (all clips with "
+             "sound there when clip_ids is left out). Volume up is +25 %, down -20 %; a fade on a whole clip lasts 1 s.",
+             {{"action", QJsonObject{{"type", "string"},
+                                     {"enum", QJsonArray{AudioActions::kVolumeUp, AudioActions::kVolumeDown, AudioActions::kFadeIn,
+                                                         AudioActions::kFadeOut, AudioActions::kSilence}},
+                                     {"description", "What to do"}}},
+              {"clip_ids", integers("Clips (optional)")},
+              {"start_seconds", number("Start of the part to change (optional)")},
+              {"end_seconds", number("End of the part to change (optional)")}},
+             {"action"}),
+        tool("set_audio_points",
+             "Sets a clip's volume line (audio points): volume 1 = as recorded, 0 = silent, up to 4. Between points the "
+             "volume changes in a straight line. An empty list restores full volume.",
+             {{"clip_id", integer("The clip")},
+              {"points", QJsonObject{{"type", "array"},
+                                     {"items", QJsonObject{{"type", "object"},
+                                                           {"properties", QJsonObject{{"seconds", number("Timeline time")},
+                                                                                      {"volume", number("0..4")}}},
+                                                           {"required", QJsonArray{"seconds", "volume"}}}},
+                                     {"description", "Audio points"}}}},
+             {"clip_id", "points"}),
+        tool("set_audio_enhancements",
+             "Audio tab enhancements of clips: volume leveling (evens loud and quiet parts) and noise removal (turns hiss "
+             "down in pauses, cuts rumble).",
+             {{"clip_ids", integers("Clips")},
+              {"leveling", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"off", "low", "medium", "high"}},
+                                       {"description", "Volume leveling strength"}}},
+              {"noise_removal", boolean("Noise removal on or off")},
+              {"noise_sensitivity", number("0..1: higher treats louder sound as noise (default 0.5)")}},
+             {"clip_ids"}),
+        tool("export_audio", "Export audio as: the timeline's sound alone, as .m4a (AAC) or .wav. Default: ~/Clipforge/<project name>.m4a.",
+             {{"path", string("Output .m4a or .wav (optional)")}}),
         tool("add_track", "Adds an empty track on top."),
         tool("set_track", "Enables or disables a track (a disabled track takes no part in the video or sound) or locks it.",
              {{"track", integer("Track index, 0 = Track 1")}, {"enabled", boolean("In the scene")}, {"locked", boolean("Locked against edits")}},

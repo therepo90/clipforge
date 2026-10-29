@@ -1,5 +1,6 @@
 #include "ui/AutomationController.h"
 
+#include "core/AudioEnvelope.h"
 #include "core/Callouts.h"
 #include "core/Compositor.h"
 #include "media/FrameDecoder.h"
@@ -61,6 +62,16 @@ QJsonObject clipJson(const Clip& clip) {
         json.insert("source_in_seconds", seconds(clip.sourceInUs));
         json.insert("has_video", clip.hasVideo);
         json.insert("has_audio", clip.hasAudio);
+        if (clip.hasAudio) {
+            QJsonArray points;
+            for (const AudioPoint& point : clip.audio.points) {
+                points.append(QJsonObject{{"seconds", seconds(clip.startUs + point.sourceUs - clip.sourceInUs)}, {"volume", point.volume}});
+            }
+            json.insert("volume_points", points);
+            json.insert("leveling", AudioEnvelope::levelingName(clip.audio.leveling));
+            json.insert("noise_removal", clip.audio.noiseRemoval);
+            json.insert("noise_sensitivity", clip.audio.noiseSensitivity);
+        }
     }
     return json;
 }
@@ -157,6 +168,10 @@ AutomationResult AutomationController::execute(const QString& tool, const QJsonO
     if (tool == "open_project") return openProject(arguments);
     if (tool == "save_project") return saveProject(arguments);
     if (tool == "produce") return produce(arguments);
+    if (tool == "edit_audio") return editAudio(arguments);
+    if (tool == "set_audio_points") return setAudioPoints(arguments);
+    if (tool == "set_audio_enhancements") return setAudioEnhancements(arguments);
+    if (tool == "export_audio") return exportAudio(arguments);
     return AutomationResult::failure(QStringLiteral("Unknown tool: %1").arg(tool));
 }
 
@@ -560,4 +575,102 @@ AutomationResult AutomationController::produce(const QJsonObject& arguments) {
             {}};
 }
 
+// Audio tab ------------------------------------------------------------------------------------------------------
+
+QString AutomationController::readClipIds(const QJsonObject& arguments, QSet<ClipId>& ids) const {
+    for (const QJsonValue& value : arguments["clip_ids"].toArray()) {
+        const auto id = static_cast<ClipId>(value.toInteger());
+        if (m_window.m_editor.timeline().clip(id) == nullptr) {
+            return QStringLiteral("No clip %1").arg(id);
+        }
+        ids.insert(id);
+    }
+    return {};
+}
+
+AutomationResult AutomationController::editAudio(const QJsonObject& arguments) {
+    TimelineEditor& editor = m_window.m_editor;
+    QSet<ClipId> ids;
+    if (const QString error = readClipIds(arguments, ids); !error.isEmpty()) {
+        return AutomationResult::failure(error);
+    }
+    TimeRange range;
+    if (arguments.contains("start_seconds") || arguments.contains("end_seconds")) {
+        range = {micros(arguments["start_seconds"].toDouble(0.0)), micros(arguments["end_seconds"].toDouble(seconds(editor.timeline().durationUs())))};
+        if (range.isEmpty()) {
+            return AutomationResult::failure(QStringLiteral("end_seconds must be after start_seconds"));
+        }
+    }
+    const QString action = arguments["action"].toString();
+    bool changed = false;
+    if (action == QLatin1String(AudioActions::kVolumeUp)) {
+        changed = editor.changeVolume(ids, range, AudioEnvelope::kVolumeUpFactor);
+    } else if (action == QLatin1String(AudioActions::kVolumeDown)) {
+        changed = editor.changeVolume(ids, range, AudioEnvelope::kVolumeDownFactor);
+    } else if (action == QLatin1String(AudioActions::kFadeIn) || action == QLatin1String(AudioActions::kFadeOut)) {
+        changed = editor.fadeAudio(ids, range, action == QLatin1String(AudioActions::kFadeIn));
+    } else if (action == QLatin1String(AudioActions::kSilence)) {
+        changed = editor.silenceAudio(ids, range);
+    } else {
+        return AutomationResult::failure(QStringLiteral("Unknown action %1").arg(action));
+    }
+    if (!changed) {
+        return AutomationResult::failure(QStringLiteral("No unlocked clip with sound there: give clip_ids or start_seconds/end_seconds"));
+    }
+    return state();
+}
+
+AutomationResult AutomationController::setAudioPoints(const QJsonObject& arguments) {
+    TimelineEditor& editor = m_window.m_editor;
+    const auto id = static_cast<ClipId>(arguments["clip_id"].toInteger());
+    const Clip* clip = editor.timeline().clip(id);
+    if (clip == nullptr || !clip->hasAudio) {
+        return AutomationResult::failure(QStringLiteral("No clip with sound %1").arg(id));
+    }
+    QVector<AudioPoint> points;
+    for (const QJsonValue& value : arguments["points"].toArray()) {
+        const QJsonObject point = value.toObject();
+        points.append({TimelineEditor::sourceAt(*clip, micros(point["seconds"].toDouble())), point["volume"].toDouble(1.0)});
+    }
+    editor.setAudioPoints(id, points);
+    return {clipJson(*editor.timeline().clip(id)), {}};
+}
+
+AutomationResult AutomationController::setAudioEnhancements(const QJsonObject& arguments) {
+    TimelineEditor& editor = m_window.m_editor;
+    QSet<ClipId> ids;
+    if (const QString error = readClipIds(arguments, ids); !error.isEmpty() || ids.isEmpty()) {
+        return AutomationResult::failure(error.isEmpty() ? QStringLiteral("clip_ids is empty") : error);
+    }
+    if (arguments.contains("leveling")) {
+        const auto leveling = AudioEnvelope::levelingFromName(arguments["leveling"].toString());
+        if (!leveling) {
+            return AutomationResult::failure(QStringLiteral("leveling is off, low, medium or high"));
+        }
+        editor.setVolumeLeveling(ids, *leveling);
+    }
+    if (arguments.contains("noise_removal") || arguments.contains("noise_sensitivity")) {
+        const Clip* first = editor.timeline().clip(*ids.begin());
+        editor.setNoiseRemoval(ids, arguments["noise_removal"].toBool(first->audio.noiseRemoval),
+                               arguments["noise_sensitivity"].toDouble(first->audio.noiseSensitivity));
+    }
+    return state();
+}
+
+AutomationResult AutomationController::exportAudio(const QJsonObject& arguments) {
+    if (m_window.m_editor.timeline().durationUs() <= 0) {
+        return AutomationResult::failure(QStringLiteral("The timeline is empty"));
+    }
+    QString path = QDir::fromNativeSeparators(arguments["path"].toString());
+    if (path.isEmpty()) {
+        const QFileInfo video(defaultOutputPath());
+        path = video.dir().filePath(video.completeBaseName() + QStringLiteral(".m4a"));
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    const ExportResult result = m_window.runAudioExport(path, false);
+    if (!result.ok()) {
+        return AutomationResult::failure(result.cancelled ? QStringLiteral("Export cancelled") : result.error);
+    }
+    return {{{"path", QDir::toNativeSeparators(path)}, {"audio_encoder", result.audioEncoder}}, {}};
+}
 } // namespace clipforge

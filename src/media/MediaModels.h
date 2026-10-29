@@ -32,6 +32,9 @@ struct MediaInfo {
     std::optional<AudioStreamInfo> audio;
 };
 
+// What a file is, for sorting it in the Library: a still picture, a video (with or without sound), or sound alone.
+enum class MediaType { Image, Video, Audio };
+
 struct ProbeResult {
     std::optional<MediaInfo> info;
     QString error;
@@ -93,6 +96,8 @@ struct ExportResult {
     QString error;
     QString videoEncoder;
     bool cancelled = false;
+    // Export audio as: the audio encoder used (pcm_s16le, aac).
+    QString audioEncoder;
 
     bool ok() const { return error.isEmpty() && !cancelled; }
 };

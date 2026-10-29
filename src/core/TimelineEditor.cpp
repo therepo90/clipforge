@@ -1,5 +1,6 @@
 #include "core/TimelineEditor.h"
 
+#include "core/AudioEnvelope.h"
 #include "core/Callouts.h"
 #include "core/Timecode.h"
 
@@ -506,6 +507,128 @@ bool TimelineEditor::trimClip(ClipId id, ClipEdge edge, std::int64_t positionUs,
         commit(next);
     }
     return true;
+}
+
+// Audio tab ------------------------------------------------------------------------------------------------------
+
+QVector<ClipId> TimelineEditor::audioTargets(const QSet<ClipId>& clips, TimeRange range) const {
+    QVector<ClipId> targets;
+    for (const ClipId id : m_timeline.clipIds()) {
+        const Clip* clip = m_timeline.clip(id);
+        if (!clip->hasAudio || isLocked(id) || (!clips.isEmpty() && !clips.contains(id))) {
+            continue;
+        }
+        if (!range.isEmpty() && (clip->endUs() <= range.startUs || clip->startUs >= range.endUs)) {
+            continue;
+        }
+        // Without a selection of clips the edit needs a range to say where.
+        if (clips.isEmpty() && range.isEmpty()) {
+            continue;
+        }
+        targets.append(id);
+    }
+    return targets;
+}
+
+bool TimelineEditor::editAudio(const QSet<ClipId>& clips, TimeRange range,
+                               const std::function<void(ClipAudio&, std::int64_t, std::int64_t)>& change) {
+    const QVector<ClipId> targets = audioTargets(clips, range);
+    if (targets.isEmpty()) {
+        return false;
+    }
+    Timeline next = m_timeline;
+    for (const ClipId id : targets) {
+        const Clip& clip = *next.clip(id);
+        const std::int64_t from = range.isEmpty() ? clip.startUs : std::max(range.startUs, clip.startUs);
+        const std::int64_t to = range.isEmpty() ? clip.endUs() : std::min(range.endUs, clip.endUs());
+        ClipAudio audio = clip.audio;
+        change(audio, sourceAt(clip, from), sourceAt(clip, to));
+        next.setClipAudio(id, audio);
+    }
+    commit(next);
+    return true;
+}
+
+void TimelineEditor::editClipAudio(const QSet<ClipId>& ids, const std::function<void(ClipAudio&)>& change) {
+    Timeline next = m_timeline;
+    bool changed = false;
+    for (const ClipId id : ids) {
+        const Clip* clip = next.clip(id);
+        if (clip == nullptr || !clip->hasAudio || isLocked(id)) {
+            continue;
+        }
+        ClipAudio audio = clip->audio;
+        change(audio);
+        if (audio != clip->audio) {
+            next.setClipAudio(id, audio);
+            changed = true;
+        }
+    }
+    if (changed) {
+        commit(next);
+    }
+}
+
+bool TimelineEditor::changeVolume(const QSet<ClipId>& clips, TimeRange range, double factor) {
+    return editAudio(clips, range, [factor](ClipAudio& audio, std::int64_t from, std::int64_t to) {
+        audio.points = AudioEnvelope::scaled(audio.points, from, to, factor);
+    });
+}
+
+bool TimelineEditor::silenceAudio(const QSet<ClipId>& clips, TimeRange range) { return changeVolume(clips, range, 0.0); }
+
+bool TimelineEditor::fadeAudio(const QSet<ClipId>& clips, TimeRange range, bool fadeIn) {
+    const bool wholeClips = range.isEmpty();
+    return editAudio(clips, range, [fadeIn, wholeClips](ClipAudio& audio, std::int64_t from, std::int64_t to) {
+        if (wholeClips) {
+            // A whole clip fades over its first (or last) second, or half of it when shorter.
+            const std::int64_t length = std::min(AudioEnvelope::kDefaultFadeUs, (to - from) / 2);
+            if (fadeIn) {
+                to = from + length;
+            } else {
+                from = to - length;
+            }
+        }
+        audio.points = AudioEnvelope::faded(audio.points, from, to, fadeIn);
+    });
+}
+
+void TimelineEditor::setAudioPoints(ClipId id, const QVector<AudioPoint>& points) {
+    editClipAudio({id}, [&](ClipAudio& audio) { audio.points = AudioEnvelope::normalized(points); });
+}
+
+void TimelineEditor::addAudioPoint(ClipId id, std::int64_t positionUs) {
+    const Clip* clip = m_timeline.clip(id);
+    if (clip == nullptr || !clip->covers(positionUs)) {
+        return;
+    }
+    const std::int64_t source = sourceAt(*clip, positionUs);
+    editClipAudio({id}, [source](ClipAudio& audio) {
+        audio.points = AudioEnvelope::withPoint(audio.points, {source, AudioEnvelope::volumeAt(audio.points, source)});
+    });
+}
+
+void TimelineEditor::removeAudioPoint(ClipId id, int index) {
+    editClipAudio({id}, [index](ClipAudio& audio) {
+        if (index >= 0 && index < audio.points.size()) {
+            audio.points.removeAt(index);
+        }
+    });
+}
+
+void TimelineEditor::removeAudioPoints(const QSet<ClipId>& clips) {
+    editClipAudio(clips, [](ClipAudio& audio) { audio.points.clear(); });
+}
+
+void TimelineEditor::setVolumeLeveling(const QSet<ClipId>& clips, VolumeLeveling leveling) {
+    editClipAudio(clips, [leveling](ClipAudio& audio) { audio.leveling = leveling; });
+}
+
+void TimelineEditor::setNoiseRemoval(const QSet<ClipId>& clips, bool enabled, double sensitivity) {
+    editClipAudio(clips, [enabled, sensitivity](ClipAudio& audio) {
+        audio.noiseRemoval = enabled;
+        audio.noiseSensitivity = std::clamp(sensitivity, 0.0, 1.0);
+    });
 }
 
 void TimelineEditor::undo() {

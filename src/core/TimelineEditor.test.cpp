@@ -1,5 +1,6 @@
 #include "core/TimelineEditor.h"
 
+#include "core/AudioEnvelope.h"
 #include "core/Callouts.h"
 
 #include <QSignalSpy>
@@ -26,6 +27,87 @@ class TimelineEditorTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void raisesTheVolumeOfTheSelectedClipAndUndoesIt() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(4 * kSecond), 0, 0);
+
+        QVERIFY(editor.changeVolume({id}, {}, AudioEnvelope::kVolumeUpFactor));
+
+        QCOMPARE(AudioEnvelope::volumeAt(editor.timeline().clip(id)->audio.points, 2 * kSecond), 1.25);
+        editor.undo();
+        QVERIFY(editor.timeline().clip(id)->audio.points.isEmpty());
+    }
+
+    void silencesOnlyThePlayheadSelectionInSourceTime() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(10 * kSecond), 0, 2 * kSecond);
+
+        // Timeline 4–6 s is 2–4 s into the media.
+        QVERIFY(editor.silenceAudio({}, {4 * kSecond, 6 * kSecond}));
+
+        const QVector<AudioPoint>& points = editor.timeline().clip(id)->audio.points;
+        QCOMPARE(AudioEnvelope::volumeAt(points, 3 * kSecond), 0.0);
+        QCOMPARE(AudioEnvelope::volumeAt(points, kSecond), 1.0);
+    }
+
+    void fadesAWholeClipInOverItsFirstSecond() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(4 * kSecond), 0, 0);
+
+        editor.fadeAudio({id}, {}, true);
+
+        const QVector<AudioPoint>& points = editor.timeline().clip(id)->audio.points;
+        QCOMPARE(AudioEnvelope::volumeAt(points, 0), 0.0);
+        QCOMPARE(AudioEnvelope::volumeAt(points, kSecond / 2), 0.5);
+        QCOMPARE(AudioEnvelope::volumeAt(points, 2 * kSecond), 1.0);
+    }
+
+    void changesNothingWithoutClipsOrRange() {
+        TimelineEditor editor;
+        editor.addMedia(video(4 * kSecond), 0, 0);
+        const quint64 revision = editor.revision();
+
+        QVERIFY(!editor.changeVolume({}, {}, AudioEnvelope::kVolumeUpFactor));
+        QCOMPARE(editor.revision(), revision);
+    }
+
+    void keepsAudioPointsWithTheirSoundWhenSplit() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(4 * kSecond), 0, 0);
+        editor.setAudioPoints(id, {{3 * kSecond, 0.25}});
+        editor.setPlayhead(2 * kSecond);
+        editor.selectClip(id, SelectMode::Replace);
+
+        editor.split();
+
+        for (const ClipId part : editor.timeline().clipIds()) {
+            QCOMPARE(editor.timeline().clip(part)->audio.points.first().sourceUs, 3 * kSecond);
+        }
+    }
+
+    void addsAndRemovesAnAudioPointOnTheLine() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(4 * kSecond), 0, kSecond);
+
+        editor.addAudioPoint(id, 2 * kSecond);
+        QCOMPARE(editor.timeline().clip(id)->audio.points, (QVector<AudioPoint>{{kSecond, 1.0}}));
+        editor.removeAudioPoint(id, 0);
+
+        QVERIFY(editor.timeline().clip(id)->audio.points.isEmpty());
+    }
+
+    void setsLevelingAndNoiseRemovalOnClipsWithSound() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(4 * kSecond), 0, 0);
+
+        editor.setVolumeLeveling({id}, VolumeLeveling::High);
+        editor.setNoiseRemoval({id}, true, 0.8);
+
+        QCOMPARE(editor.timeline().clip(id)->audio.leveling, VolumeLeveling::High);
+        QVERIFY(editor.timeline().clip(id)->audio.noiseRemoval);
+        QCOMPARE(editor.timeline().clip(id)->audio.noiseSensitivity, 0.8);
+    }
+
     void addsMediaAtThePlayheadAndSelectsIt() {
         TimelineEditor editor;
         editor.setPlayhead(2 * kSecond);

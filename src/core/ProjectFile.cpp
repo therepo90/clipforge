@@ -1,5 +1,6 @@
 #include "core/ProjectFile.h"
 
+#include "core/AudioEnvelope.h"
 #include "core/Callouts.h"
 
 #include <QDir>
@@ -60,6 +61,13 @@ constexpr auto sourceIn = "sourceInUs";
 constexpr auto mediaDuration = "mediaDurationUs";
 constexpr auto hasVideo = "hasVideo";
 constexpr auto hasAudio = "hasAudio";
+constexpr auto audio = "audio";
+constexpr auto points = "points";
+constexpr auto source = "sourceUs";
+constexpr auto volume = "volume";
+constexpr auto leveling = "leveling";
+constexpr auto noiseRemoval = "noiseRemoval";
+constexpr auto noiseSensitivity = "noiseSensitivity";
 } // namespace key
 
 constexpr auto kFormatName = "clipforge-project";
@@ -107,6 +115,30 @@ QJsonObject calloutToJson(const CalloutStyle& style) {
 }
 
 // Missing fields keep the tool's defaults, so older projects open with sensible looks.
+QJsonObject audioToJson(const ClipAudio& audio) {
+    QJsonArray points;
+    for (const AudioPoint& point : audio.points) {
+        points.append(QJsonObject{{key::source, static_cast<qint64>(point.sourceUs)}, {key::volume, point.volume}});
+    }
+    return {{key::points, points},
+            {key::leveling, AudioEnvelope::levelingName(audio.leveling)},
+            {key::noiseRemoval, audio.noiseRemoval},
+            {key::noiseSensitivity, audio.noiseSensitivity}};
+}
+
+ClipAudio audioFromJson(const QJsonObject& object) {
+    ClipAudio audio;
+    for (const QJsonValue& value : object.value(QLatin1String(key::points)).toArray()) {
+        const QJsonObject point = value.toObject();
+        audio.points.append({number(point, key::source), point.value(QLatin1String(key::volume)).toDouble(1.0)});
+    }
+    audio.points = AudioEnvelope::normalized(audio.points);
+    audio.leveling = AudioEnvelope::levelingFromName(object.value(QLatin1String(key::leveling)).toString()).value_or(VolumeLeveling::Off);
+    audio.noiseRemoval = object.value(QLatin1String(key::noiseRemoval)).toBool();
+    audio.noiseSensitivity = object.value(QLatin1String(key::noiseSensitivity)).toDouble(audio.noiseSensitivity);
+    return audio;
+}
+
 CalloutStyle calloutFromJson(const QJsonObject& object) {
     const CalloutShape shape = Callouts::fromName(object.value(QLatin1String(key::shape)).toString()).value_or(CalloutShape::Text);
     CalloutStyle style = Callouts::defaults(shape);
@@ -179,6 +211,9 @@ QString ProjectFile::save(const QString& path, const ProjectData& project) {
                 const QJsonObject paths = mediaPath(projectDir, clip.mediaPath);
                 for (auto it = paths.begin(); it != paths.end(); ++it) {
                     object.insert(it.key(), it.value());
+                }
+                if (clip.hasAudio) {
+                    object.insert(QLatin1String(key::audio), audioToJson(clip.audio));
                 }
             }
             clips.append(object);
@@ -264,6 +299,7 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
             clip.hasAudio = object.value(QLatin1String(key::hasAudio)).toBool();
             if (clip.kind == ClipKind::Media) {
                 clip.mediaPath = resolve(projectDir, object);
+                clip.audio = audioFromJson(object.value(QLatin1String(key::audio)).toObject());
             } else {
                 clip.callout = calloutFromJson(object.value(QLatin1String(key::callout)).toObject());
             }

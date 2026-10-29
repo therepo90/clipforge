@@ -80,3 +80,5 @@ is covered by patent pools (Via LA, formerly MPEG LA, for AVC and AAC; Access Ad
 - [ ] macOS: dependencies (Qt, an LGPL FFmpeg build), `.icns` icon, signing and notarisation.
 - [ ] An installer (Windows: MSIX or Inno Setup) with the licence notices above.
 - [ ] Media probing still runs on the UI thread (large imports freeze the window briefly).
+- [ ] Noise removal is a gate + low cut (ADR 0013): it does not clean noise under speech. A spectral method (FFmpeg
+      `afftdn` through libavfilter, or our own FFT with noise training like Camtasia's) would match the reference.

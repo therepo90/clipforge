@@ -1,6 +1,8 @@
 #include "ui/MainWindow.h"
 
 #include "automation/PipeConnection.h"
+#include "core/AudioEnvelope.h"
+#include "ui/AudioPanel.h"
 #include "ui/AutomationController.h"
 #include "ui/CalloutsPanel.h"
 #include "ui/ClipBinPanel.h"
@@ -78,6 +80,56 @@ public:
 
     const Timeline& timeline() const { return window.editor().timeline(); }
 
+    // What dropping Clip Bin tiles (dragged from a tile list) on a widget delivers.
+    static void dropTiles(QWidget* target, const QStringList& paths) {
+        QByteArray payload;
+        QDataStream stream(&payload, QIODevice::WriteOnly);
+        stream << paths.first() << qint64{2 * kSecond} << paths;
+        QMimeData mime;
+        mime.setData(QString::fromLatin1(TimelineView::kMediaMimeType), payload);
+        const QPoint at = target->rect().center();
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(target, &enter);
+        QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(target, &move);
+        QDropEvent drop(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(target, &drop);
+        // The bin applies drops once the drag is over.
+        QCoreApplication::processEvents();
+    }
+
+    // A Clip Bin group header (or the Ungrouped one for "") or the New group zone.
+    QToolButton* binButton(const QString& objectName, const QString& group = {}) {
+        for (QToolButton* button : window.findChild<ClipBinPanel*>()->findChildren<QToolButton*>(objectName)) {
+            if (objectName != QStringLiteral("groupHeader") || button->property("clipBinGroup").toString() == group) {
+                return button;
+            }
+        }
+        return nullptr;
+    }
+
+    // Clicks a tab under the tool panel (Clip Bin, Library, Callouts, Audio...).
+    void showTab(const QString& name) {
+        for (QToolButton* tab : window.findChildren<QToolButton*>(QStringLiteral("toolTab"))) {
+            if (tab->text() == name) {
+                tab->click();
+                return;
+            }
+        }
+        QFAIL(qPrintable(QStringLiteral("no tab %1").arg(name)));
+    }
+
+    // Clicks a button of the Audio tab by its text.
+    void clickAudioButton(const QString& text) {
+        for (QToolButton* button : window.findChild<AudioPanel*>()->findChildren<QToolButton*>()) {
+            if (button->text() == text) {
+                button->click();
+                return;
+            }
+        }
+        QFAIL(qPrintable(QStringLiteral("no audio button %1").arg(text)));
+    }
+
     // Preferences and recent projects go to a throwaway file, never to the user's settings.
     QTemporaryDir settingsDir;
     MainWindow window{MainWindowOptions{.audioOutput = false, .settingsFile = settingsDir.filePath(QStringLiteral("settings.ini"))}};
@@ -99,6 +151,112 @@ private slots:
         QCOMPARE(editor.timeline().track(0).clips.size(), 1);
         QCOMPARE(editor.timeline().track(0).clips.at(0).startUs, 0);
         QCOMPARE(editor.timeline().durationUs(), 2 * kSecond);
+    }
+
+    void dropsClipBinTilesOnAFoldedGroupsHeader() {
+        Editor editor;
+        auto* bin = editor.window.findChild<ClipBinPanel*>();
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+        bin->createGroup(QStringLiteral("Shots"));
+        editor.binButton(QStringLiteral("groupHeader"), QStringLiteral("Shots"))->click();  // fold it
+
+        Editor::dropTiles(editor.binButton(QStringLiteral("groupHeader"), QStringLiteral("Shots")), {clip});
+
+        QCOMPARE(bin->groupOf(clip), QStringLiteral("Shots"));
+    }
+
+    void makesANewGroupFromTilesDroppedOnTheNewGroupZone() {
+        Editor editor;
+        auto* bin = editor.window.findChild<ClipBinPanel*>();
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+
+        Editor::dropTiles(editor.binButton(QStringLiteral("newGroupZone")), {clip});
+
+        QCOMPARE(bin->groups().size(), 1);
+        QCOMPARE(bin->groupOf(clip), bin->groups().first().name);
+    }
+
+    void takesTilesOutOfAGroupOnTheUngroupedHeader() {
+        Editor editor;
+        auto* bin = editor.window.findChild<ClipBinPanel*>();
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+        bin->createGroup(QStringLiteral("Shots"), {clip});
+
+        // Every file is grouped, yet Ungrouped stays as a place to drop on.
+        Editor::dropTiles(editor.binButton(QStringLiteral("groupHeader"), QString()), {clip});
+
+        QCOMPARE(bin->groupOf(clip), QString());
+    }
+
+    void turnsTheTimelineToAudioEditingWithTheAudioTab() {
+        Editor editor;
+
+        editor.showTab(QStringLiteral("Audio"));
+        QVERIFY(editor.view->audioMode());
+        editor.showTab(QStringLiteral("Clip Bin"));
+
+        QVERIFY(!editor.view->audioMode());
+    }
+
+    void addsAnAudioPointByDoubleClickingTheVolumeLine() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        const ClipId id = editor.timeline().track(0).clips.at(0).id;
+        editor.showTab(QStringLiteral("Audio"));
+
+        const QPoint onLine = editor.view->volumeLinePoint(id, kSecond);
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, onLine);
+        QTest::mouseDClick(editor.view, Qt::LeftButton, Qt::NoModifier, onLine);
+
+        const QVector<AudioPoint>& points = editor.timeline().clip(id)->audio.points;
+        QCOMPARE(points.size(), 1);
+        QVERIFY(std::llabs(points.first().sourceUs - kSecond) < kSecond / 10);
+        QCOMPARE(points.first().volume, 1.0);
+    }
+
+    void lowersTheVolumeByDraggingAnAudioPointDown() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        const ClipId id = editor.timeline().track(0).clips.at(0).id;
+        editor.showTab(QStringLiteral("Audio"));
+        const QPoint onLine = editor.view->volumeLinePoint(id, kSecond);
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, onLine);
+        QTest::mouseDClick(editor.view, Qt::LeftButton, Qt::NoModifier, onLine);
+
+        const QPoint point = editor.view->audioPointPosition(id, 0);
+        editor.drag(point, point + QPoint(0, 12));
+
+        const QVector<AudioPoint>& points = editor.timeline().clip(id)->audio.points;
+        QCOMPARE(points.size(), 1);
+        QVERIFY2(points.first().volume < 0.8, qPrintable(QString::number(points.first().volume)));
+        // One drag is one undo step.
+        editor.key(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(editor.timeline().clip(id)->audio.points.first().volume, 1.0);
+    }
+
+    void raisesTheSelectedClipsVolumeFromTheAudioTab() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        const ClipId id = editor.timeline().track(0).clips.at(0).id;
+        editor.showTab(QStringLiteral("Audio"));
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->trackPoint(kSecond, 0) - QPoint(0, 26));
+        QVERIFY(editor.window.editor().selection().contains(id));
+
+        editor.clickAudioButton(QStringLiteral("Volume up"));
+
+        QCOMPARE(AudioEnvelope::volumeAt(editor.timeline().clip(id)->audio.points, kSecond), AudioEnvelope::kVolumeUpFactor);
+    }
+
+    void stillMovesClipsInAudioEditing() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.showTab(QStringLiteral("Audio"));
+
+        // The clip's title bar is away from the volume line.
+        const QPoint title = editor.view->trackPoint(kSecond, 0) - QPoint(0, 26);
+        editor.drag(title, title + (editor.view->trackPoint(3 * kSecond, 0) - editor.view->trackPoint(kSecond, 0)));
+
+        QVERIFY(std::llabs(editor.timeline().track(0).clips.at(0).startUs - 2 * kSecond) < kSecond / 5);
     }
 
     void dropsAboveTheTopTrackOntoANewTrack() {
@@ -421,6 +579,10 @@ private slots:
                                             .libraryFolder = QStringLiteral(CLIPFORGE_FIXTURES_DIR)}};
         auto* library = window.findChild<LibraryPanel*>();
         QCOMPARE(library->paths().size(), 2);
+        // Sorted into sections by type.
+        QCOMPARE(library->paths(MediaType::Video), QStringList{fixture("testsrc-2s-320x240.mp4")});
+        QCOMPARE(library->paths(MediaType::Image), QStringList{fixture("still-320x180.jpg")});
+        QVERIFY(library->paths(MediaType::Audio).isEmpty());
         const QString video = fixture("testsrc-2s-320x240.mp4");
         QVERIFY(library->paths().contains(video));
         auto* view = window.findChild<TimelineView*>();
@@ -621,6 +783,34 @@ private slots:
         QVERIFY(!editor.window.hasUnsavedChanges());
         QVERIFY2(produced.ok(), qPrintable(produced.error));
         QVERIFY(QFileInfo(out.filePath(QStringLiteral("a.mp4"))).size() > 0);
+    }
+
+    void agentEditsTheSoundOfClips() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        QTemporaryDir out;
+        const AutomationResult added = agent.execute(QStringLiteral("add_to_timeline"), {{"path", fixture("testsrc-2s-320x240.mp4")}});
+        const qint64 id = added.value["id"].toInteger();
+
+        const AutomationResult faded = agent.execute(QStringLiteral("edit_audio"), {{"action", "fade_in"}, {"clip_ids", QJsonArray{id}}});
+        const AutomationResult pointed = agent.execute(
+            QStringLiteral("set_audio_points"), {{"clip_id", id}, {"points", QJsonArray{QJsonObject{{"seconds", 1.0}, {"volume", 0.5}}}}});
+        const AutomationResult enhanced = agent.execute(QStringLiteral("set_audio_enhancements"),
+                                                        {{"clip_ids", QJsonArray{id}}, {"leveling", "high"}, {"noise_removal", true}});
+        const AutomationResult exported = agent.execute(QStringLiteral("export_audio"), {{"path", out.filePath(QStringLiteral("a.wav"))}});
+
+        QVERIFY2(faded.ok(), qPrintable(faded.error));
+        QVERIFY2(pointed.ok(), qPrintable(pointed.error));
+        QCOMPARE(pointed.value["volume_points"].toArray().size(), 1);
+        QCOMPARE(pointed.value["volume_points"].toArray().first()["volume"].toDouble(), 0.5);
+        QVERIFY2(enhanced.ok(), qPrintable(enhanced.error));
+        const Clip* clip = editor.timeline().clip(static_cast<ClipId>(id));
+        QCOMPARE(clip->audio.leveling, VolumeLeveling::High);
+        QVERIFY(clip->audio.noiseRemoval);
+        QVERIFY2(exported.ok(), qPrintable(exported.error));
+        QCOMPARE(exported.value["audio_encoder"].toString(), QStringLiteral("pcm_s16le"));
+        QVERIFY(!agent.execute(QStringLiteral("edit_audio"), {{"action", "louder"}, {"clip_ids", QJsonArray{id}}}).ok());
+        QVERIFY(!agent.execute(QStringLiteral("edit_audio"), {{"action", "silence"}}).ok());
     }
 
     void agentProducesAYouTubeShort() {

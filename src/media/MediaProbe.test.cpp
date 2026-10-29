@@ -31,6 +31,16 @@ private slots:
         QCOMPARE(result.info->video->width, 320);
     }
 
+    void tellsPicturesVideosAndSoundApart() {
+        const MediaProbe probe;
+
+        QCOMPARE(MediaProbe::typeOf(*probe.probe(fixture("still-320x180.jpg")).info), clipforge::MediaType::Image);
+        QCOMPARE(MediaProbe::typeOf(*probe.probe(fixture("testsrc-2s-320x240.mp4")).info), clipforge::MediaType::Video);
+        clipforge::MediaInfo sound;
+        sound.audio = clipforge::AudioStreamInfo{48000, 2, QStringLiteral("aac")};
+        QCOMPARE(MediaProbe::typeOf(sound), clipforge::MediaType::Audio);
+    }
+
     void readsTheVideoStream() {
         const auto result = MediaProbe().probe(fixture("testsrc-2s-320x240.mp4"));
 

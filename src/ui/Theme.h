@@ -26,6 +26,8 @@ public:
     static inline const QColor videoClip{0x2f, 0x67, 0xa8};
     static inline const QColor audioClip{0x2d, 0x7d, 0x52};
     static inline const QColor waveform{0x8d, 0xe0, 0x9f};
+    // The volume line and audio points in audio editing: brighter than the waveform under them.
+    static inline const QColor volumeLine{0xb8, 0xff, 0x3d};
     static inline const QColor calloutClip{0x7c, 0x55, 0xc4};
     static inline const QColor selection{0xff, 0xcf, 0x40};
     static inline const QColor inPoint{0x3c, 0xcf, 0x6d};

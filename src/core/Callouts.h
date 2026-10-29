@@ -12,7 +12,8 @@ namespace clipforge {
 // What each callout tool starts with, and the names the UI, project files and automation use for the tools.
 class Callouts final {
 public:
-    static constexpr std::int64_t kDefaultFadeUs = 300'000;
+    // Every new callout fades in and out over this long.
+    static constexpr std::int64_t kDefaultFadeUs = 500'000;
     // How long a sketch-motion callout takes to draw itself on.
     static constexpr std::int64_t kSketchDrawUs = 700'000;
 

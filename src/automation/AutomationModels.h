@@ -27,4 +27,13 @@ inline constexpr char kError[] = "error";
 inline constexpr char kImage[] = "image_png_base64";
 } // namespace AutomationKeys
 
+// The edit_audio tool's actions (the Audio tab's Editing audio buttons).
+namespace AudioActions {
+inline constexpr char kVolumeUp[] = "volume_up";
+inline constexpr char kVolumeDown[] = "volume_down";
+inline constexpr char kFadeIn[] = "fade_in";
+inline constexpr char kFadeOut[] = "fade_out";
+inline constexpr char kSilence[] = "silence";
+} // namespace AudioActions
+
 } // namespace clipforge
