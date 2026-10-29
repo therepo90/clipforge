@@ -85,6 +85,12 @@ TimelinePanel::TimelinePanel(TimelineEditor& editor, QWidget* parent)
             toolbar->addSpacing(18);
         }
     }
+    toolbar->addSpacing(18);
+    m_snapButton = new QToolButton(this);
+    m_snapButton->setObjectName(QStringLiteral("editButton"));
+    m_snapButton->setIconSize(QSize(18, 18));
+    m_snapButton->setFocusPolicy(Qt::NoFocus);
+    toolbar->addWidget(m_snapButton);
     toolbar->addStretch();
 
     auto* scrollArea = new QScrollArea(this);
@@ -124,6 +130,8 @@ void TimelinePanel::setEditActions(QAction* undo, QAction* redo, QAction* cut, Q
         m_editButtons[index]->setDefaultAction(actions[index]);
     }
 }
+
+void TimelinePanel::setSnapAction(QAction* snapping) { m_snapButton->setDefaultAction(snapping); }
 
 void TimelinePanel::zoomIn() { zoomBy(1); }
 

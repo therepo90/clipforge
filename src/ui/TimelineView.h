@@ -33,6 +33,8 @@ public:
     // Filmstrip frames drawn on video clips; repaints as they become ready.
     void setThumbnails(const ThumbnailCache* thumbnails);
     void setPixelsPerSecond(double pixelsPerSecond);
+    // Snapping while dragging (Ctrl inverts it for one drag): to the edges of other clips and to the playhead.
+    void setSnapping(bool enabled, bool toClipEdges, bool toPlayhead);
     double pixelsPerSecond() const { return m_pixelsPerSecond; }
     void setScrollX(int scrollX);
     int scrollX() const { return m_scrollX; }
@@ -99,6 +101,7 @@ private:
     QRectF inHandleRect() const;
     QRectF outHandleRect() const;
     QRect lockRect(int track) const;
+    QRect eyeRect(int track) const;
 
     // Geometry.
     int trackTop(int index) const;
@@ -129,6 +132,12 @@ private:
     std::int64_t m_moveTimeDelta = 0;
     bool m_ripple = false;
     std::int64_t m_trimUs = 0;
+
+    bool m_snapping = true;
+    bool m_snapToEdges = true;
+    bool m_snapToPlayhead = true;
+    // Where the last snap landed, drawn as a guide line while dragging.
+    mutable std::optional<std::int64_t> m_snapGuideUs;
 
     bool m_dropActive = false;
     int m_dropTrack = 0;

@@ -12,7 +12,8 @@ class ProduceDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    explicit ProduceDialog(QWidget* parent = nullptr);
+    // The production is named after the project and goes to the Clipforge folder unless changed.
+    explicit ProduceDialog(const QString& projectName, QWidget* parent = nullptr);
 
     QString outputPath() const;
     // The preset's limit for the shorter side of the video.

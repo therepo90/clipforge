@@ -29,6 +29,7 @@ public:
     // Adds a track on top; returns its index.
     int addTrack();
     void setTrackLocked(int index, bool locked);
+    void setTrackEnabled(int index, bool enabled);
 
     // Whether [startUs, startUs + durationUs) is free on the track (ignoring one clip).
     bool fits(int track, std::int64_t startUs, std::int64_t durationUs, ClipId ignore = 0) const;
@@ -56,8 +57,9 @@ public:
     const Clip* clip(ClipId id) const;
     int trackOf(ClipId id) const;
     QVector<ClipId> clipIds() const;
+    // The video shown at a position: the top enabled track's. Disabled tracks are left out of the scene.
     std::optional<ClipAt> videoClipAt(std::int64_t positionUs) const;
-    // Callouts visible at a position, bottom track first (drawing order).
+    // Callouts visible at a position on enabled tracks, bottom track first (drawing order).
     QVector<Clip> calloutsAt(std::int64_t positionUs) const;
     // Start of every clip, sorted, without duplicates.
     QVector<std::int64_t> clipStarts() const;

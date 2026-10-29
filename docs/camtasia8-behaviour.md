@@ -42,7 +42,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Extend range selection | Shift+Left / Shift+Right | Moves the green (in) / red (out) handle | ✔ |
 | Toggle Clip Bin / Library | Ctrl+B | | ✘ |
 | Extend frame | E (Alt+drag clip end) | Freezes the last frame | ✘ |
-| Callout | C | Text callout at the playhead, 5 s | ◐ one text style |
+| Callout | C | Text callout at the playhead, 5 s | ✔ (Callouts tab: Text, Rectangle, Ellipse, Arrow, Highlight, Spotlight, Blur; styles, fades) |
 | Caption / Quiz / Transition / Visual animation / Marker | A / Q / T / Z / M | | ✘ |
 
 ## Playback (Play menu)
@@ -91,8 +91,21 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Right-click in the Clip Bin | Add to timeline at playhead, Preview, Remove, Import media, Remove unused clips | ✔ |
 | Right-click Clip Bin item › Add to timeline at playhead | | ✔ |
 | Lock icon on a track | Locked tracks ignore edits | ✔ |
+| Eye icon on a track | Disabled tracks stay on the timeline but are left out of preview, sound and Produce | ✔ |
+| Snapping | View › Timeline snapping (edges, playhead), magnet button; guide line where a clip snaps | ✔ |
+| Click / drag a callout on the preview | Select, move; 8 handles resize; arrows flip when dragged across | ✔ |
+| Right-click in the Clip Bin › New group / Move to group | User groups (not by type), drag tiles between groups, saved in the project | ✔ (Clipforge addition) |
+| Click the preview's scrubber | Jumps there | ✔ |
+
+## Clipforge additions (not in Camtasia 8)
+
+- Library tab with sample media (backgrounds, intros, music, sounds) – Camtasia 8's Library holds the user's assets.
+- File › Recent projects, default folder `~/Clipforge`, File › Open the Clipforge folder.
+- Production complete: Open folder / Play video.
+- Agents drive the app over MCP (`clipforge-mcp`, ADR 0011).
 
 ## Not covered yet
 
-Audio while scrubbing, volume and the Audio tab, thumbnails on clips, recording, the editing
-dimensions dialog shown on the first drop (the first video sets the canvas instead), callout shapes and styles, every task tab other than Clip Bin.
+Audio while scrubbing, volume and the Audio tab, recording, the editing dimensions dialog shown on the first drop
+(the first video sets the canvas instead), Ctrl+B (Clip Bin / Library toggle), Zoom-n-Pan, Transitions, Cursor
+Effects, Visual Properties, Voice Narration, captions, quizzes, markers, extend frame, stitch.

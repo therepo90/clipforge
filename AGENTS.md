@@ -1,99 +1,119 @@
 # AGENTS.md – Clipforge
 
-Desktop screen-recording and video editor (Windows, macOS) that behaves like **Camtasia Studio 8**, shortcuts
-and mouse gestures included: the owner wants it 1:1. The spec is
-[docs/camtasia8-behaviour.md](docs/camtasia8-behaviour.md); update its status column when you implement
-something. C++20, Qt 6 Widgets, own media engine on FFmpeg. Read `docs/adr/` before changing anything the
-ADRs cover.
+Desktop screen-recording and video editor (Windows now, macOS later) that behaves like **Camtasia Studio 8**:
+the owner wants it 1:1, shortcuts and mouse gestures included. C++20, Qt 6 Widgets, own media engine on FFmpeg
+(LGPL). The behaviour spec is [docs/camtasia8-behaviour.md](docs/camtasia8-behaviour.md) (from TechSmith's
+Camtasia Studio 8.4 hotkeys PDF); update its status column when you implement something. Decisions are in
+[docs/adr/](docs/adr/README.md) — read them before changing what they cover. Licensing open points: [TODO.md](TODO.md).
+**Start with [HANDOFF.md](HANDOFF.md)**: current state, open problems and the exact next steps; keep it current.
 
-## Layout
+## Working with the owner (learned the hard way)
 
-| Path | What |
-|---|---|
-| `src/core` | `Timeline` (+ `TimelineModels.h`, canvas size, callout clips), `TimelineEditor` (every user action), `EditHistory` (undo), `Playback` (clock), `Compositor` (draws a canvas frame for preview and Produce), `ProjectFile` (*.cfproj JSON), `Snapping`, `Timecode`. No FFmpeg, no widgets. |
-| `src/media` | FFmpeg: `MediaProbe`, `FrameDecoder`, `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float, by sample index), `AudioMixer`, `AudioOutput` (QAudioSink, the playback clock), `WaveformCache`, `ThumbnailCache` (filmstrips), `Exporter` (Produce: compose, encode H.264/AAC, MP4), `Ffmpeg.h` (RAII, internal). Only place with FFmpeg headers (besides `main.cpp` for the log level). |
-| `src/ui` | `MainWindow` (actions/shortcuts with tooltips, projects, Clip Bin preview, wiring), `TimelinePanel` + `TimelineView` (custom-painted, gestures, tooltips), `PreviewPanel` + `FrameView`, `ClipBinPanel` (thumbnail tiles, drops, context menu), `CalloutsPanel`, `ProduceDialog`, `ShortcutsDialog`, `ToolPanel`, `Theme` (`Colors` + style sheet), `Icons` (all icons drawn in code, incl. the app icon). |
-| `src/app/main.cpp` | Composition root; media paths on the command line are imported into the Clip Bin. |
-| `src/app/IconExport.main.cpp` | `clipforge-icon-export <file.ico>`: writes `assets/clipforge.ico` (committed) from `Icons::appIconImage`, for `clipforge.rc`. |
-| `src/**/X.test.cpp` | Qt Test next to the code; `X.integration.test.cpp` drives the real window offscreen. Fixtures in `src/media/fixtures`. |
-| `src/testing/NoErrorDialogs.cpp` | Linked into every test: MSVC Debug error dialogs go to stderr, never to the desktop. |
-| `cmake/FindFFmpeg.cmake` | Finds the prebuilt FFmpeg in `FFMPEG_ROOT`, defines `FFmpeg::<lib>` targets. |
-| `deps/` | Prebuilt Qt and FFmpeg (git-ignored), fetched by `scripts/deps.sh`. |
-| `docs/adr` | 0001 stack, 0002 FFmpeg engine + LGPL, 0003 conventions, 0004 prebuilt deps, 0005 editing model + preview, 0006 audio, 0007 callouts/canvas/Produce, 0008 projects/look/Clip Bin. |
+- Answer in Polish; everything in the project is English. Commit only when told ("zrób commit"); never push.
+- The owner does **nothing** by hand: the agent downloads, builds, tests and checks itself.
+- **Never** show windows/dialogs on the owner's desktop from tests (Debug CRT "Debug Error!" dialogs once popped up),
+  **never** make sound (a mis-hit posted click once played their phone video aloud): tests run offscreen with
+  `MainWindowOptions{.audioOutput = false}`; real-app checks use media copies with a silent track (ffmpeg
+  `anullsrc`, `-map 0:v -c:v copy`), and the app is killed right after.
+- **Never `cd`/`Set-Location`** in the agent's PowerShell: it moved the session folder to `assets\library` once and
+  every edit then asked for approval. Use absolute paths, `cmake -S <root>`, `cmake --build <root>\build\windows`,
+  `ctest --test-dir <root>\build\windows -C Debug`.
+- Prefer prebuilt binaries over source builds (vcpkg building Qt was rejected). Ask before architectural choices.
 
-## Build and test
+## Build, test, run
 
-Requirements: Visual Studio 2026 with the C++ workload **and a Windows SDK** (on this machine the SDK was
-missing and had to be installed: `winget install Microsoft.WindowsSDK.10.0.26100`), CMake ≥ 3.28, Python 3
-(`py -3`, only to unpack the Qt `.7z`). **No vcpkg, nothing is compiled from source** (ADR 0004).
-
-```bash
-scripts/deps.sh                     # download Qt 6.11.3 + FFmpeg 9.0 LGPL into deps/ (once)
-scripts/build.sh [debug|release]   # configure + build, log in logs/build.log
-scripts/test.sh                     # build + ctest, log in logs/test.log
-scripts/run.sh                      # build + start the app
-```
-
-From PowerShell (the agent's shell) without the scripts:
+Requirements (all installed on the owner's machine): Visual Studio 2026 + C++ workload + Windows SDK 10.0.26100,
+CMake ≥ 3.28 (winget), Python 3 (`py -3`, only to unpack Qt's .7z). No vcpkg.
 
 ```powershell
-cmake --preset windows; cmake --build --preset windows-debug; ctest --preset windows-debug --timeout 120
+$root = 'C:\Users\Repo\projects\claude\clipforge'
+$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+cmake -S $root --preset windows                                  # configure (VS 2026 generator)
+cmake --build "$root\build\windows" --config Debug               # or Release
+ctest --test-dir "$root\build\windows" -C Debug --timeout 180    # all tests (17 executables)
+& "$root\build\windows\Release\clipforge.exe" file1.mp4 file2.mp4 # run; files on the command line go to the Clip Bin
 ```
 
-- The Windows build runs `windeployqt` and copies the FFmpeg DLLs next to `clipforge.exe` (only the
-  `windows` platform plugin). **Tests build into `build/windows/tests/`**, away from that copy, and get Qt and
-  FFmpeg from `deps/` through `PATH`/`QT_PLUGIN_PATH` set by CTest. A test sitting next to the app's Qt once
-  failed to find the offscreen plugin and showed "Debug Error!" dialogs on the owner's desktop; never let a
-  test open a window or dialog.
-- Synthetic mouse/keyboard input sent from the agent's shell (`SetCursorPos`, `mouse_event`) does **not**
-  reach the app on this machine; check UI behaviour with the offscreen integration test instead. What does
-  work: `PostMessage` of key and right-click messages to the window (and to its popup menus), and capturing
-  the window with `PrintWindow`. Drag and drop cannot be driven that way. Lessons from recording the demo
-  (`demo/`, git-ignored): find windows by Qt class (main ends in `QWindowIcon`, menus contain `Popup`; the
-  process's "main window" switches to an open menu), post `WM_ACTIVATE` to the main window before keys
-  (shortcuts fire only in the active window), modifiers (Ctrl/Shift) cannot be posted — use menus and toolbar
-  buttons instead, and kill leftover `clipforge` processes first.
-- **Never make sound on the owner's machine**: the window test runs with `MainWindowOptions{.audioOutput =
-  false}`; when checking playback in the real app, use a clip with a silent audio track (ffmpeg `anullsrc`).
-  Never open the owner's own media with sound in the app for checks: a mis-hit posted click once started playing
-  their phone video aloud. Make a silent copy (`-map 0:v -c:v copy` + `anullsrc`) and kill the app afterwards.
-- Posted double-clicks and drags do not reach Qt list views reliably; test them with `QTest` (a click before
-  `mouseDClick`, as a real double-click has).
-- `windeployqt` must run without `--no-network`, or it drops the multimedia plugins (no audio device).
-- winget on this machine needs `--source winget` (the msstore source fails on the intercepted HTTPS).
-  Python's pip works (it uses the system store); `aqtinstall` does not understand Qt's current repository
-  layout, so `deps.sh` downloads the Qt archive itself.
-- The owner does not take part in setup: the agent runs downloads, builds and tests itself. The agent's
-  shell is PowerShell (bash hangs), so it runs the steps of `scripts/deps.sh` there; the bash script itself
-  has not been run yet.
+`scripts/*.sh` (bash, for the owner's zsh): `deps.sh` (download deps), `build.sh`, `test.sh`, `run.sh` — never run by
+the agent itself (bash hangs here); the PowerShell lines above do the same.
 
-## Rules specific to this project
+- `deps/` (git-ignored): Qt 6.11.3 msvc2022_64 (qtbase + qtmultimedia, official archives from download.qt.io,
+  SHA1-checked, unpacked with py7zr) and FFmpeg 9.0 `win64-lgpl-shared` from BtbN (pinned release
+  `autobuild-2026-10-28-19-47`, SHA256-checked). `scripts/deps.sh` fetches both.
+- The app build runs `windeployqt` (must NOT get `--no-network`, it drops the multimedia plugins = no audio),
+  copies FFmpeg DLLs and `assets/library/` next to `clipforge.exe`.
+- Tests build into `build/windows/tests/<Config>/`, away from the app's deployed Qt (a test next to it once lacked
+  the offscreen plugin). CTest puts Qt/FFmpeg `bin` on PATH, sets `QT_QPA_PLATFORM=offscreen` and `QT_PLUGIN_PATH`
+  for UI tests. `src/testing/NoErrorDialogs.cpp` (linked into every test) routes MSVC CRT reports to stderr.
+- To see a failing case: run the test exe with `-o file.txt,txt` (PATH = deps Qt bin + FFmpeg bin, offscreen env).
+- `clipforge-icon-export <out.ico>` regenerates `assets/clipforge.ico` (committed) from `Icons::appIconImage`.
 
-- Behaviour and keys follow `docs/camtasia8-behaviour.md`; when unsure how Camtasia 8 does something, look it
-  up (TechSmith docs) rather than inventing.
-- Keep FFmpeg LGPL (ADR 0002). Only LGPL-licensed Qt modules (ADR 0001).
-- Timeline times are `std::int64_t` microseconds; editing frames are 30 fps (`TimelineEditor::kFramesPerSecond`).
-- Every user action is a `TimelineEditor` method with a unit test; widgets only map input to it (ADR 0005).
+## Architecture
 
-## State (2026-10-29)
+| Layer | Files | What |
+|---|---|---|
+| core (no FFmpeg, no widgets; Qt Core/Gui only) | `src/core` | `Timeline` (tracks of non-overlapping `Clip`s; checked ops return false/0 and change nothing; canvas size; track `locked`/`enabled`), `TimelineModels.h` (Clip, Track, CalloutStyle, CalloutShape, TimeRange…), `TimelineEditor` (QObject: every user action, selection, playhead + in/out range, clipboard, `EditHistory` undo by whole-timeline snapshots, `revision()` for unsaved state), `Callouts` (tool defaults/names/fades), `Compositor` (draws a canvas frame: fitted video + callouts incl. blur/spotlight; shared by preview and Produce), `Playback` (clock; audio device is the clock when sound plays), `ProjectFile` (*.cfproj JSON, relative+absolute media paths, QSaveFile), `ProjectModels.h` (ProjectData, ClipBinGroup), `Snapping`, `Timecode` |
+| media (only place with FFmpeg headers, via internal `Ffmpeg.h` RAII) | `src/media` | `MediaProbe`, `FrameDecoder` (decode frame at time, keeps decoding forward < 2 s), `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float by sample index; seeks 100 ms early for AAC), `AudioMixer` (all enabled tracks), `AudioOutput` (QAudioSink pull mode, `playedUs` = clock), `WaveformCache`, `ThumbnailCache` (filmstrips, Qt Concurrent), `Exporter` (Produce: compose each frame → YUV → first encoder that opens of NVENC/QSV/AMF/MF/OpenH264/MPEG-4, AAC, MP4 +faststart) |
+| ui | `src/ui` | `MainWindow` (actions with tooltips naming keys, menus, projects + Recent projects, Clip Bin preview mode `SourcePreview`, Produce flow + "Production complete" with Open folder / Play video), `TimelinePanel`/`TimelineView` (custom-painted Camtasia-like timeline: filmstrips, waveform strips, title bars, eye/lock per track, playhead head with green/red pill handles, snapping with guide line, tooltips, drops), `PreviewPanel` (+ `ScrubBar`: click jumps) / `FrameView` (canvas; pick, move, resize callouts with 8 handles), `ClipBinPanel` (groups as sections; context menus) + `MediaTileList` (tile grid, drag source/target), `LibraryPanel`, `CalloutsPanel` (tool gallery + properties), `ProduceDialog`, `ShortcutsDialog`, `ToolPanel`, `Theme` (`Colors` + style sheet with `%token%` colours), `Icons` (all icons drawn in code), `Workspace` (~/Clipforge), `UiModels.h` |
+| app | `src/app` | `main.cpp` (composition root, `clipforge.rc` icon, sets the automation pipe), `Mcp.main.cpp` (`clipforge-mcp.exe`, stdio), `IconExport.main.cpp` |
+| automation (Qt Core + Network, no widgets; ADR 0011) | `src/automation` | `AutomationTools` (the MCP tool list + pipe name `clipforge-automation-<user>`), `AutomationModels.h` (result + pipe protocol keys), `McpServer` (JSON-RPC 2.0 over an `AppConnection`), `PipeConnection` (bridge's blocking QLocalSocket client, starts clipforge.exe), `AutomationServer` (app's QLocalServer; refuses a name another Clipforge answers on) |
+| ui ↔ automation | `src/ui/AutomationController` | runs each tool on the GUI thread through `TimelineEditor`, `ClipBinPanel` and MainWindow project/produce code (`friend` of MainWindow); never a dialog, never sound |
 
-Done: import (dialog, command line), Clip Bin drag to timeline and "Add to timeline at playhead", preview of
-the frame under the playhead, playback with sound (all tracks mixed, the sound card is the clock), waveforms on
-clips, text callouts (Callouts tab, C), Produce and share to MP4 (H.264 + AAC, presets, progress), selection, move/ripple move with snapping, trim/ripple
-trim, split/split all, delete/cut/copy/paste, undo/redo, playhead in/out selection, track lock, zoom
-(Ctrl+Plus/Minus, wheel, fit/max/selection), all playback/navigation keys of the spec.
-Verified: 12 test executables pass (incl. 13 window scenarios offscreen); in the real app a clip added through
-the context menu shows its frame and waveform, and Space plays it with the audio device as the clock (the
-video's burnt-in time matched the playhead). Sound itself was not listened to.
+Times are `std::int64_t` microseconds; editing frame rate 30 fps (`TimelineEditor::kFramesPerSecond`); Track 0 is the
+bottom track, higher tracks cover lower ones. Callout geometry is in canvas fractions.
 
-Use case verified 2026-10-29 in the Release build, driven through the UI and recorded (demo/): phone video
-1080×1920 + callout, cut in half, fractal clip appended, produced to a 19.9 s 1080×1920 H.264 (NVENC) + AAC MP4;
-frames at the cut and the audio of both parts checked with ffmpeg.
+## Conventions (ADR 0003)
 
-Added 2026-10-29: project files (New/Open/Save/Save as, unsaved-changes prompt), new look (style sheet, drawn
-icons, app icon), Camtasia-like timeline (filmstrips, waveform strip, playhead head with pill handles), tooltips
-with shortcuts and Help › Keyboard Shortcuts, Clip Bin tiles, file drops, context menu and double-click preview.
-15 test executables pass (22 window scenarios). Checked by eye in the Release build with screenshots.
+Qt style names (`PascalCase` types, `camelCase`, `m_member`, `kConstant`), one class per `X.h/.cpp`, includes rooted at
+`src`, types in `<Area>Models.h`, `enum class` instead of strings, RAII for FFmpeg, results instead of exceptions.
+Tests: Qt Test next to the code (`X.test.cpp`, window tests `X.integration.test.cpp`), one behaviour per slot,
+fixtures in `src/media/fixtures` (generated, README). Every user action is a `TimelineEditor` method with a test.
+Integration test window: `MainWindowOptions{.audioOutput = false, .settingsFile = <temp ini>, .libraryFolder = …}`;
+`automationPipe` stays empty in tests unless the test is about the pipe (then a unique `clipforge-test-<uuid>` name).
+A new user action that agents should have gets a tool: definition in `AutomationTools`, a branch in
+`AutomationController::execute`, a scenario in the window test.
 
-Not done: audio while scrubbing, volume/Audio tab, recording, extend frame, stitch, markers, Library, the other
-task tabs, editing dimensions dialog, macOS icon. Media probing runs on the UI thread.
+## Gotchas found
+
+- winget needs `--source winget` (msstore fails on the intercepted HTTPS); pip works (system store).
+- `aqtinstall` does not understand Qt's current repo layout → download archives directly (deps.sh).
+- PowerShell: `-F -` with here-strings does not reach git → write the commit message to a file, `git commit -F file`.
+  Number parsing is Polish (`2,59`) → use InvariantCulture.
+- Synthetic input from the agent's shell (`SetCursorPos`/`mouse_event`) does not reach the app; `PostMessage` works for
+  clicks/keys (window client coords = window coords − (8, 31) at this DPI), but not for modifiers (Ctrl/Shift),
+  double-clicks or OLE drag-drop. Post `WM_ACTIVATE` to the main window before keys (shortcuts need an active
+  window). Find windows by Qt class (`…QWindowIcon` main/dialogs, `…Popup` menus); the process's MainWindowHandle
+  switches to an open menu. Capture with `PrintWindow` (also composite dialog/menu windows). Kill leftover
+  `clipforge` processes first. Prefer QTest-based integration tests for behaviour.
+- QListView double-click needs a press first (`mouseClick` then `mouseDClick` in tests).
+- ClipBin sections are rebuilt; old widgets are unparented immediately before `deleteLater` (else `findChild` finds them).
+- Tests must not write the user's QSettings (use `settingsFile`).
+- Windows named pipes allow several server instances of one name: `QLocalServer::listen` does not fail for a second
+  app, so `AutomationServer::listen` probes with a client first.
+- Capturing the real window: call `SetProcessDPIAware()` in the capturing PowerShell, else `GetWindowRect` is scaled
+  and the capture is cropped. A script with Capture/Click helpers lived in the session scratchpad; the easiest way
+  to put the app in a state is now `clipforge-mcp.exe < requests.jsonl` (JSON-RPC lines), then capture, then kill.
+
+## State (2026-10-29, end of session)
+
+Committed (`main`): 4cd21fb editor/preview/audio, 824db6f callouts+canvas+Produce, 970bdfe projects/look/icon/Clip Bin.
+
+**Uncommitted, built and tested (19/19 test executables pass, 38 window scenarios):**
+MCP automation (`clipforge-mcp`, ADR 0011, checked end to end with a scripted JSON-RPC session) · ADRs 0009–0011 ·
+track enable/disable (eye) · snapping toggle (View › Timeline snapping, magnet button, Ctrl inverts, guide line) ·
+callout tools Text/Rectangle/Ellipse/Arrow/Highlight/Spotlight/Blur with styles, fades, canvas move/resize ·
+Callouts tab gallery + properties · Clip Bin groups (context menu New/Move/Rename/Delete, drag between groups,
+saved in projects) · `MediaTileList` · Library tab with generated samples (`assets/library`, README) · scrubber
+click-to-jump · "Production complete" with Open folder / Play video · Recent projects (File menu, QSettings) ·
+default folder `~/Clipforge` for projects and productions (`Workspace`) · `TODO.md` (licensing).
+Looked at in the Release build (state set up through MCP): Clip Bin groups, Callouts tab, Library tab, eye/lock
+icons, snapshot output. Not looked at by eye: the Recent projects menu, the Production complete dialog.
+
+## Next steps
+
+1. Wait for "zrób commit" (suggested split: feat callouts/tracks/snapping ADR 0009; feat Clip Bin groups, Library,
+   workspace ADR 0010; feat MCP ADR 0011; docs).
+2. Small UI follow-ups seen in the check: the timeline does not zoom to fit after an agent (or a drop) makes the
+   project longer than the view; durations under a second show as 00:00:00 in tiles.
+3. Later: recording (Windows.Graphics.Capture, cursor recorded separately), extend frame, stitch, markers,
+   audio while scrubbing, volume, editing dimensions dialog, macOS, installer + licence notices (TODO.md).

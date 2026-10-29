@@ -206,7 +206,7 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
                 source = decoded.frame->image;
             }
         }
-        const QImage canvas = Compositor::render(settings.size, source, timeline.calloutsAt(positionUs));
+        const QImage canvas = Compositor::render(settings.size, source, timeline.calloutsAt(positionUs), positionUs);
 
         av_frame_make_writable(picture.get());
         const uint8_t* rows[4] = {canvas.constBits(), nullptr, nullptr, nullptr};

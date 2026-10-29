@@ -13,14 +13,20 @@
 #include <QMainWindow>
 #include <QThread>
 
+#include <QSettings>
+
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace clipforge {
 
+class AutomationController;
+class AutomationServer;
 class CalloutsPanel;
 class ClipBinPanel;
 class FrameRenderer;
+class LibraryPanel;
 class PreviewPanel;
 class TimelinePanel;
 class ToolPanel;
@@ -28,10 +34,18 @@ class ToolPanel;
 struct MainWindowOptions {
     // Off in tests, so running them never plays sound on the owner's speakers.
     bool audioOutput = true;
+    // An INI file for preferences and recent projects instead of the user's settings store (tests).
+    QString settingsFile;
+    // Where the Library's media is (default: library/ next to the executable).
+    QString libraryFolder;
+    // The local pipe agents drive the app through (clipforge-mcp); empty = no automation (tests).
+    QString automationPipe;
 };
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
+    // Runs the agents' tools with the same editor, Clip Bin and production code the menus use.
+    friend class AutomationController;
 
 public:
     explicit MainWindow(MainWindowOptions options = {}, QWidget* parent = nullptr);
@@ -47,6 +61,8 @@ public:
     QString saveProject(const QString& path);
     QString projectPath() const { return m_projectPath; }
     bool hasUnsavedChanges() const;
+    // Projects opened or saved lately, newest first (File › Recent projects); missing files are left out.
+    QStringList recentProjects() const;
 
     // Shows a Clip Bin clip on its own in the preview (as a double-click in the Clip Bin does).
     void previewMedia(const MediaInfo& media);
@@ -81,6 +97,9 @@ private:
         QAction* stepForward = nullptr;
         QAction* previousClip = nullptr;
         QAction* nextClip = nullptr;
+        QAction* snapping = nullptr;
+        QAction* snapToEdges = nullptr;
+        QAction* snapToPlayhead = nullptr;
     };
 
     // An action with its keys; its tooltip names the keys, and the Keyboard Shortcuts window lists it under group.
@@ -90,6 +109,10 @@ private:
     void createMenus();
     void createToolBar();
     void createHiddenShortcuts();
+    void applySnapping();
+    std::unique_ptr<QSettings> settings() const;
+    void rememberRecent(const QString& path);
+    void fillRecentMenu();
 
     // Menu commands: they ask about unsaved changes and show the file dialogs.
     void newProjectCommand();
@@ -103,6 +126,14 @@ private:
     void addFilesToTimeline(const QStringList& paths, int track, std::int64_t startUs);
     void removeUnusedMedia();
     void produce();
+    // Produce's output size and frame rate for a file at path.
+    ExportSettings productionSettings(const QString& path, int maxShorterSide) const;
+    // Renders the timeline on a worker while the event loop runs; with showProgress, a progress dialog that can
+    // cancel.
+    ExportResult runProduction(const ExportSettings& settings, bool showProgress);
+    // The result of Produce with buttons that open the folder (file selected) or play the video.
+    void showProductionComplete(const QString& path, const QString& details);
+    void showInFileManager(const QString& path);
     void playPause();
     void playFrom(std::int64_t positionUs);
     void stopAndReturn();
@@ -125,8 +156,10 @@ private:
     ThumbnailCache m_thumbnails;
     Actions m_actions;
     QList<QPair<QString, QAction*>> m_shortcutActions;
+    QMenu* m_recentMenu = nullptr;
     ToolPanel* m_tools = nullptr;
     CalloutsPanel* m_callouts = nullptr;
+    LibraryPanel* m_library = nullptr;
     ClipBinPanel* m_clipBin = nullptr;
     PreviewPanel* m_preview = nullptr;
     TimelinePanel* m_timelinePanel = nullptr;
@@ -143,6 +176,9 @@ private:
     quint64 m_shownRequestId = 0;
     // The last request, to skip asking again for the same frame on every unrelated change.
     FrameRequest m_lastRequest;
+
+    std::unique_ptr<AutomationController> m_automation;
+    AutomationServer* m_automationServer = nullptr;
 };
 
 } // namespace clipforge

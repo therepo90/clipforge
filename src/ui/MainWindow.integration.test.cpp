@@ -1,14 +1,25 @@
 #include "ui/MainWindow.h"
 
+#include "automation/PipeConnection.h"
+#include "ui/AutomationController.h"
+#include "ui/CalloutsPanel.h"
+#include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
+#include "ui/LibraryPanel.h"
 #include "ui/TimelinePanel.h"
 #include "ui/TimelineView.h"
 
 #include "media/MediaProbe.h"
 
 #include <QDataStream>
+#include <QFileInfo>
+#include <QJsonArray>
 #include <QListWidget>
+#include <QUuid>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QMimeData>
+#include <QSlider>
+#include <QToolButton>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -66,7 +77,9 @@ public:
 
     const Timeline& timeline() const { return window.editor().timeline(); }
 
-    MainWindow window{MainWindowOptions{.audioOutput = false}};
+    // Preferences and recent projects go to a throwaway file, never to the user's settings.
+    QTemporaryDir settingsDir;
+    MainWindow window{MainWindowOptions{.audioOutput = false, .settingsFile = settingsDir.filePath(QStringLiteral("settings.ini"))}};
     TimelineView* view = nullptr;
     FrameView* canvas = nullptr;
 };
@@ -283,6 +296,7 @@ private slots:
         QCOMPARE(editor.timeline().track(0).clips.size(), 1);
         QCOMPARE(editor.window.findChild<QListWidget*>(QStringLiteral("clipBin"))->count(), 1);
         QVERIFY(editor.window.windowTitle().startsWith(QStringLiteral("demo")));
+        QCOMPARE(editor.window.recentProjects().value(0), path);
     }
 
     void namesTheShortcutInEveryTooltip() {
@@ -299,12 +313,279 @@ private slots:
         }));
     }
 
+    void disablesATrackWithItsEye() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        // The eye sits in the track header, left of the padlock.
+        const QPoint eye(130 - 56 + 9, editor.view->trackPoint(0, 0).y());
+
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, eye);
+
+        QVERIFY(!editor.timeline().track(0).enabled);
+        QVERIFY(!editor.timeline().videoClipAt(kSecond).has_value());
+    }
+
+    void jumpsWhereTheScrubberIsClicked() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        auto* scrubber = editor.window.findChild<QSlider*>(QStringLiteral("scrubber"));
+
+        QTest::mouseClick(scrubber, Qt::LeftButton, Qt::NoModifier, QPoint(scrubber->width() * 3 / 4, scrubber->height() / 2));
+
+        // A quarter of the way from the end of the 2 s clip, give or take the handle's width.
+        const std::int64_t position = editor.window.editor().playheadUs();
+        QVERIFY2(position > 1'200'000 && position < 1'800'000, qPrintable(QString::number(position)));
+    }
+
+    void addsABlurFromTheCalloutsGallery() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        const auto buttons = editor.window.findChildren<QToolButton*>(QStringLiteral("galleryButton"));
+        const auto blur = std::find_if(buttons.begin(), buttons.end(), [](QToolButton* b) { return b->text() == QStringLiteral("Blur"); });
+        QVERIFY(blur != buttons.end());
+
+        (*blur)->click();
+
+        const QVector<Clip> callouts = editor.timeline().calloutsAt(kSecond / 2);
+        QCOMPARE(callouts.size(), 1);
+        QCOMPARE(callouts.at(0).callout.shape, CalloutShape::Blur);
+    }
+
+    void movesACalloutByDraggingItOnThePreview() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.key(Qt::Key_C);
+        const ClipId id = editor.timeline().calloutsAt(0).at(0).id;
+        const QRectF before = editor.timeline().clip(id)->callout.rect;
+
+        const QPoint from = editor.canvas->canvasPoint(before.center());
+        const QPoint to = editor.canvas->canvasPoint(before.center() - QPointF(0.1, 0.2));
+        QTest::mousePress(editor.canvas, Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(editor.canvas, (from + to) / 2);
+        QTest::mouseMove(editor.canvas, to);
+        QTest::mouseRelease(editor.canvas, Qt::LeftButton, Qt::NoModifier, to);
+
+        const QRectF after = editor.timeline().clip(id)->callout.rect;
+        QVERIFY2(std::abs(after.x() - (before.x() - 0.1)) < 0.02, qPrintable(QString::number(after.x())));
+        QVERIFY2(std::abs(after.y() - (before.y() - 0.2)) < 0.02, qPrintable(QString::number(after.y())));
+        QCOMPARE(after.size(), before.size());
+    }
+
+    void resizesACalloutByItsHandle() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.key(Qt::Key_C);
+        const ClipId id = editor.timeline().calloutsAt(0).at(0).id;
+        const QRectF before = editor.timeline().clip(id)->callout.rect;
+
+        // The bottom-right corner handle, dragged further out.
+        const QPoint from = editor.canvas->canvasPoint(before.bottomRight());
+        const QPoint to = editor.canvas->canvasPoint(before.bottomRight() + QPointF(0.05, 0.1));
+        QTest::mousePress(editor.canvas, Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(editor.canvas, to);
+        QTest::mouseRelease(editor.canvas, Qt::LeftButton, Qt::NoModifier, to);
+
+        const QRectF after = editor.timeline().clip(id)->callout.rect;
+        QCOMPARE(after.topLeft(), before.topLeft());
+        QVERIFY2(after.height() > before.height() + 0.07, qPrintable(QString::number(after.height())));
+    }
+
+    void groupsClipBinFilesAndKeepsTheGroupsInTheProject() {
+        Editor editor;
+        auto* bin = editor.window.findChild<ClipBinPanel*>();
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+
+        QVERIFY(bin->createGroup(QStringLiteral("B-roll"), {clip}));
+        QCOMPARE(bin->groupOf(clip), QStringLiteral("B-roll"));
+        QVERIFY(!bin->createGroup(QStringLiteral("B-roll")));
+        QVERIFY(bin->renameGroup(QStringLiteral("B-roll"), QStringLiteral("Shots")));
+
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("groups.cfproj"));
+        QCOMPARE(editor.window.saveProject(path), QString());
+        editor.window.newProject();
+        QCOMPARE(editor.window.openProject(path), QString());
+
+        QCOMPARE(bin->groupOf(clip), QStringLiteral("Shots"));
+        bin->deleteGroup(QStringLiteral("Shots"));
+        QCOMPARE(bin->groupOf(clip), QString());
+        QCOMPARE(bin->paths().size(), 1);
+    }
+
+    void addsLibraryMediaToTheTimelineAndClipBin() {
+        QTemporaryDir settings;
+        // The fixtures folder stands in for the Library: one video, one file that is not media.
+        MainWindow window{MainWindowOptions{.audioOutput = false,
+                                            .settingsFile = settings.filePath(QStringLiteral("settings.ini")),
+                                            .libraryFolder = QStringLiteral(CLIPFORGE_FIXTURES_DIR)}};
+        auto* library = window.findChild<LibraryPanel*>();
+        QCOMPARE(library->paths().size(), 1);
+        auto* view = window.findChild<TimelineView*>();
+        window.resize(1600, 900);
+        window.show();
+
+        QByteArray payload;
+        QDataStream stream(&payload, QIODevice::WriteOnly);
+        stream << library->paths().first() << qint64{2 * kSecond};
+        QMimeData mime;
+        mime.setData(QString::fromLatin1(TimelineView::kMediaMimeType), payload);
+        const QPoint at = view->trackPoint(0, 0);
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view, &enter);
+        QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view, &move);
+        QDropEvent drop(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view, &drop);
+
+        QCOMPARE(window.editor().timeline().track(0).clips.size(), 1);
+        QCOMPARE(window.findChild<ClipBinPanel*>()->paths().size(), 1);
+    }
+
     void stepsOneFrameWithCtrlRight() {
         Editor editor;
 
         editor.key(Qt::Key_Right, Qt::ControlModifier);
 
         QCOMPARE(editor.window.editor().playheadUs(), 33'334);
+    }
+
+    // Automation: what an agent does through clipforge-mcp lands in the same editor as the user's edits.
+
+    void agentEditsTheTimelineWithTools() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+
+        const AutomationResult added = agent.execute(QStringLiteral("add_to_timeline"), {{"path", clip}, {"start_seconds", 0}});
+        const AutomationResult callout = agent.execute(
+            QStringLiteral("add_callout"),
+            {{"shape", "Blur"}, {"x", 0.1}, {"y", 0.1}, {"width", 0.3}, {"height", 0.2}, {"start_seconds", 0.5}, {"duration_seconds", 1}});
+        const AutomationResult split = agent.execute(QStringLiteral("split"), {{"seconds", 1.0}, {"clip_ids", QJsonArray{added.value["id"]}}});
+
+        QVERIFY2(added.ok(), qPrintable(added.error));
+        QVERIFY2(callout.ok(), qPrintable(callout.error));
+        QVERIFY2(split.ok(), qPrintable(split.error));
+        QCOMPARE(editor.timeline().track(0).clips.size(), 2);
+        const Clip* blur = editor.timeline().clip(static_cast<ClipId>(callout.value["id"].toInteger()));
+        QCOMPARE(blur->callout.shape, CalloutShape::Blur);
+        QCOMPARE(blur->startUs, kSecond / 2);
+        QCOMPARE(blur->durationUs, kSecond);
+        QCOMPARE(blur->callout.rect, QRectF(0.1, 0.1, 0.3, 0.2));
+
+        const QJsonObject state = agent.execute(QStringLiteral("get_state"), {}).value;
+        QCOMPARE(state["tracks"].toArray()[0].toObject()["clips"].toArray().size(), 2);
+        QCOMPARE(state["clip_bin"].toArray().size(), 1);
+        QCOMPARE(state["canvas"].toObject()["width"].toInt(), 320);
+
+        QVERIFY(agent.execute(QStringLiteral("undo"), {}).ok());
+        QCOMPARE(editor.timeline().track(0).clips.size(), 1);
+    }
+
+    void showsStrengthOnlyForTheEffectsThatHaveIt() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        auto* panel = editor.window.findChild<CalloutsPanel*>();
+        auto* strength = panel->findChild<QSlider*>(QStringLiteral("strength"));
+
+        agent.execute(QStringLiteral("add_callout"), {{"shape", "Text"}});
+        const bool shownForText = strength->isVisibleTo(panel);
+        agent.execute(QStringLiteral("add_callout"), {{"shape", "Blur"}});
+
+        QVERIFY(!shownForText);
+        QVERIFY(strength->isVisibleTo(panel));
+    }
+
+    void agentChangesACallout() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        const ClipId id = static_cast<ClipId>(
+            agent.execute(QStringLiteral("add_callout"), {{"shape", "Text"}, {"text", "Hello"}}).value["id"].toInteger());
+
+        const AutomationResult updated = agent.execute(
+            QStringLiteral("update_callout"),
+            {{"clip_id", static_cast<qint64>(id)}, {"text", "Bye"}, {"text_color", "#ff0000"}, {"start_seconds", 2}, {"duration_seconds", 3}});
+
+        QVERIFY2(updated.ok(), qPrintable(updated.error));
+        const Clip* clip = editor.timeline().clip(id);
+        QCOMPARE(clip->text, QStringLiteral("Bye"));
+        QCOMPARE(clip->callout.textColor, QColor(Qt::red));
+        QCOMPARE(clip->startUs, 2 * kSecond);
+        QCOMPARE(clip->durationUs, 3 * kSecond);
+    }
+
+    void agentSnapshotsTheComposedFrame() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", fixture("testsrc-2s-320x240.mp4")}});
+
+        const AutomationResult snapshot = agent.execute(QStringLiteral("snapshot"), {{"seconds", 0.5}});
+
+        QVERIFY2(snapshot.ok(), qPrintable(snapshot.error));
+        const QImage image = QImage::fromData(QByteArray::fromBase64(snapshot.value[AutomationKeys::kImage].toString().toLatin1()), "PNG");
+        QCOMPARE(image.size(), QSize(320, 240));
+    }
+
+    void agentTurnsTracksOffAndDeletesRanges() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", fixture("testsrc-2s-320x240.mp4")}});
+
+        QVERIFY(agent.execute(QStringLiteral("set_track"), {{"track", 0}, {"enabled", false}}).ok());
+        QVERIFY(!editor.timeline().videoClipAt(kSecond / 2).has_value());
+        QVERIFY(agent.execute(QStringLiteral("delete_range"), {{"start_seconds", 0.5}, {"end_seconds", 1.5}}).ok());
+
+        QCOMPARE(editor.timeline().durationUs(), kSecond);
+    }
+
+    void agentGroupsSavesAndProducesWithoutDialogs() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        QTemporaryDir out;
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", clip}});
+
+        const AutomationResult group = agent.execute(QStringLiteral("create_group"), {{"name", "Shots"}, {"paths", QJsonArray{clip}}});
+        const AutomationResult saved = agent.execute(QStringLiteral("save_project"), {{"path", out.filePath(QStringLiteral("a.cfproj"))}});
+        const AutomationResult produced =
+            agent.execute(QStringLiteral("produce"), {{"path", out.filePath(QStringLiteral("a.mp4"))}, {"max_shorter_side", 240}});
+
+        QVERIFY2(group.ok(), qPrintable(group.error));
+        QCOMPARE(editor.window.findChild<ClipBinPanel*>()->groupOf(clip), QStringLiteral("Shots"));
+        QVERIFY2(saved.ok(), qPrintable(saved.error));
+        QVERIFY(!editor.window.hasUnsavedChanges());
+        QVERIFY2(produced.ok(), qPrintable(produced.error));
+        QVERIFY(QFileInfo(out.filePath(QStringLiteral("a.mp4"))).size() > 0);
+    }
+
+    void agentGetsErrorsItCanReadForBadCalls() {
+        Editor editor;
+        AutomationController agent(editor.window);
+
+        QVERIFY(agent.execute(QStringLiteral("move_clip"), {{"clip_id", 99}, {"track", 0}, {"start_seconds", 0}}).error.contains(QStringLiteral("99")));
+        QVERIFY(!agent.execute(QStringLiteral("add_callout"), {{"shape", "Sparkles"}}).ok());
+        QVERIFY(!agent.execute(QStringLiteral("add_callout"), {{"shape", "Text"}, {"fill_color", "not a colour"}}).ok());
+        QVERIFY(!agent.execute(QStringLiteral("produce"), {}).ok());
+        QVERIFY(!agent.execute(QStringLiteral("dance"), {}).ok());
+        QCOMPARE(editor.timeline().clipIds().size(), 0);
+    }
+
+    void windowAnswersOnItsAutomationPipe() {
+        QTemporaryDir settings;
+        const QString pipe = QStringLiteral("clipforge-test-%1").arg(QUuid::createUuid().toString(QUuid::Id128));
+        MainWindow window{MainWindowOptions{.audioOutput = false,
+                                            .settingsFile = settings.filePath(QStringLiteral("settings.ini")),
+                                            .automationPipe = pipe}};
+        const int tracks = window.editor().timeline().trackCount();
+
+        // The bridge blocks, so it runs on a worker while the window's event loop serves the pipe.
+        QFuture<AutomationResult> call = QtConcurrent::run([&] {
+            PipeConnection connection(pipe, {});
+            return connection.call(QStringLiteral("add_track"), {});
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(call.isFinished(), 10'000);
+
+        QVERIFY2(call.result().ok(), qPrintable(call.result().error));
+        QCOMPARE(window.editor().timeline().trackCount(), tracks + 1);
     }
 };
 

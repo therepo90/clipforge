@@ -130,6 +130,12 @@ void TimelineView::setPixelsPerSecond(double pixelsPerSecond) {
     update();
 }
 
+void TimelineView::setSnapping(bool enabled, bool toClipEdges, bool toPlayhead) {
+    m_snapping = enabled;
+    m_snapToEdges = toClipEdges;
+    m_snapToPlayhead = toPlayhead;
+}
+
 void TimelineView::setScrollX(int scrollX) {
     m_scrollX = scrollX;
     update();
@@ -195,6 +201,10 @@ QString TimelineView::toolTipAt(QPointF position) const {
         if (track >= 0 && track < m_editor.timeline().trackCount() && lockRect(track).contains(position.toPoint())) {
             return m_editor.timeline().track(track).locked ? tr("Unlock track") : tr("Lock track: edits leave it alone");
         }
+        if (track >= 0 && track < m_editor.timeline().trackCount() && eyeRect(track).contains(position.toPoint())) {
+            return m_editor.timeline().track(track).enabled ? tr("Disable track: leave it out of the preview, sound and production")
+                                                            : tr("Enable track");
+        }
         return {};
     }
     int clipTrack = -1;
@@ -219,6 +229,11 @@ void TimelineView::paintEvent(QPaintEvent*) {
     painter.fillRect(rect(), Colors::deep);
     paintTracks(painter);
     paintDropGhost(painter);
+    if (m_snapGuideUs && (m_dragStarted || m_dropActive)) {
+        const qreal x = xFor(*m_snapGuideUs);
+        painter.setPen(QPen(Colors::selection, 1.5, Qt::DashLine));
+        painter.drawLine(QPointF(x, kRulerHeight), QPointF(x, height()));
+    }
     paintRuler(painter);
     paintPlayhead(painter);
 }
@@ -299,6 +314,8 @@ void TimelineView::paintTracks(QPainter& painter) const {
 
         painter.save();
         painter.setClipRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight);
+        // A disabled track's clips stay visible but faded: they are out of the scene.
+        painter.setOpacity(track.enabled ? 1.0 : 0.35);
         for (const Clip& clip : track.clips) {
             paintClip(painter, clip, index, clip.startUs, clip.durationUs, false);
         }
@@ -359,9 +376,13 @@ void TimelineView::paintTrackHeader(QPainter& painter, int index) const {
     font.setPixelSize(12);
     font.setBold(true);
     painter.setFont(font);
-    painter.setPen(track.locked ? Colors::textDim : Colors::text);
+    painter.setPen(track.locked || !track.enabled ? Colors::textDim : Colors::text);
     painter.drawText(QRect(14, top, kHeaderWidth - 50, kTrackHeight), Qt::AlignVCenter | Qt::AlignLeft,
                      tr("Track %1").arg(index + 1));
+
+    // Eye: closed when the track is left out of the scene.
+    Icons::paint(painter, track.enabled ? IconKind::Eye : IconKind::EyeOff, QRectF(eyeRect(index)),
+                 track.enabled ? Colors::textDim : Colors::outPoint);
 
     // Padlock: closed and highlighted when locked.
     const QRect lock = lockRect(index);
@@ -635,6 +656,8 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
     if (position.x() < kHeaderWidth) {
         if (track >= 0 && track < m_editor.timeline().trackCount() && lockRect(track).contains(position.toPoint())) {
             m_editor.setTrackLocked(track, !m_editor.timeline().track(track).locked);
+        } else if (track >= 0 && track < m_editor.timeline().trackCount() && eyeRect(track).contains(position.toPoint())) {
+            m_editor.setTrackEnabled(track, !m_editor.timeline().track(track).enabled);
         }
         return;
     }
@@ -727,10 +750,11 @@ void TimelineView::updateMove(QPointF position, Qt::KeyboardModifiers modifiers)
     const std::int64_t start = anchor->startUs + delta;
     const std::int64_t snappedStart = snapped(start, m_dragClips, modifiers);
     const std::int64_t snappedEnd = snapped(start + anchor->durationUs, m_dragClips, modifiers) - anchor->durationUs;
+    m_snapGuideUs.reset();
     if (snappedStart != start || snappedEnd != start) {
-        delta = (std::llabs(snappedStart - start) <= std::llabs(snappedEnd - start) && snappedStart != start)
-                    ? snappedStart - anchor->startUs
-                    : snappedEnd - anchor->startUs;
+        const bool byStart = std::llabs(snappedStart - start) <= std::llabs(snappedEnd - start) && snappedStart != start;
+        delta = byStart ? snappedStart - anchor->startUs : snappedEnd - anchor->startUs;
+        m_snapGuideUs = byStart ? snappedStart : snappedEnd + anchor->durationUs;
     }
     std::int64_t earliest = anchor->startUs;
     for (const ClipId id : m_dragClips) {
@@ -768,6 +792,7 @@ void TimelineView::mouseReleaseEvent(QMouseEvent* event) {
         return;
     }
     const DragMode drag = std::exchange(m_drag, DragMode::None);
+    m_snapGuideUs.reset();
     if (!m_dragStarted) {
         if (drag == DragMode::Move && m_selectOnRelease) {
             m_editor.selectClip(m_dragClip, SelectMode::Replace);
@@ -816,12 +841,14 @@ void TimelineView::dragMoveEvent(QDragMoveEvent* event) {
 
 void TimelineView::dragLeaveEvent(QDragLeaveEvent*) {
     m_dropActive = false;
+    m_snapGuideUs.reset();
     update();
 }
 
 void TimelineView::dropEvent(QDropEvent* event) {
     const QMimeData* mime = event->mimeData();
     m_dropActive = false;
+    m_snapGuideUs.reset();
     event->acceptProposedAction();
     update();
     if (mime->hasFormat(QString::fromLatin1(kMediaMimeType))) {
@@ -896,6 +923,8 @@ QRectF TimelineView::outHandleRect() const {
     return {xFor(m_editor.range().endUs) + 1, kRulerHeight - kHandleHeight - 2, kHandleWidth, kHandleHeight};
 }
 
+QRect TimelineView::eyeRect(int track) const { return {kHeaderWidth - 56, trackTop(track) + (kTrackHeight - 18) / 2, 18, 18}; }
+
 QRect TimelineView::lockRect(int track) const {
     return {kHeaderWidth - 32, trackTop(track) + (kTrackHeight - 18) / 2, 14, 18};
 }
@@ -926,23 +955,29 @@ std::int64_t TimelineView::positionFor(qreal x) const {
 
 std::int64_t TimelineView::snapped(std::int64_t positionUs, const QSet<ClipId>& ignore,
                                    Qt::KeyboardModifiers modifiers, bool toPlayhead) const {
-    // Snapping is on by default; Ctrl while dragging toggles it.
-    if (modifiers & Qt::ControlModifier) {
+    // Ctrl inverts the snapping setting for the drag at hand.
+    const bool active = m_snapping != ((modifiers & Qt::ControlModifier) != 0);
+    if (!active) {
+        m_snapGuideUs.reset();
         return positionUs;
     }
     QVector<std::int64_t> targets{0};
-    if (toPlayhead) {
+    if (toPlayhead && m_snapToPlayhead) {
         targets << m_editor.playheadUs() << m_editor.range().startUs << m_editor.range().endUs;
     }
-    const Timeline& timeline = m_editor.timeline();
-    for (const ClipId id : timeline.clipIds()) {
-        if (!ignore.contains(id)) {
-            const Clip* clip = timeline.clip(id);
-            targets << clip->startUs << clip->endUs();
+    if (m_snapToEdges) {
+        const Timeline& timeline = m_editor.timeline();
+        for (const ClipId id : timeline.clipIds()) {
+            if (!ignore.contains(id)) {
+                const Clip* clip = timeline.clip(id);
+                targets << clip->startUs << clip->endUs();
+            }
         }
     }
     const auto threshold = static_cast<std::int64_t>(kSnapPx / m_pixelsPerSecond * Timecode::kMicrosecondsPerSecond);
-    return Snapping::snap(positionUs, targets, threshold);
+    const std::int64_t result = Snapping::snap(positionUs, targets, threshold);
+    m_snapGuideUs = result != positionUs ? std::optional(result) : std::nullopt;
+    return result;
 }
 
 } // namespace clipforge

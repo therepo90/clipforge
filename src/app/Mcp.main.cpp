@@ -1,0 +1,50 @@
+// clipforge-mcp: the MCP server an agent (e.g. Claude Code) starts over stdio. It passes tool calls to the
+// Clipforge window on the user's automation pipe and starts Clipforge when it is not running.
+//   claude mcp add clipforge -- <build>\Release\clipforge-mcp.exe
+
+#include "automation/AutomationTools.h"
+#include "automation/McpServer.h"
+#include "automation/PipeConnection.h"
+
+#include <QCoreApplication>
+#include <QDir>
+
+#include <cstdio>
+#include <iostream>
+#include <string>
+
+#if defined(Q_OS_WIN)
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+int main(int argc, char* argv[]) {
+    QCoreApplication application(argc, argv);
+#if defined(Q_OS_WIN)
+    // Messages end with "\n", not "\r\n".
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+#if defined(Q_OS_MACOS)
+    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge"));
+#elif defined(Q_OS_WIN)
+    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge.exe"));
+#else
+    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge"));
+#endif
+    clipforge::PipeConnection connection(clipforge::AutomationTools::defaultPipeName(), app);
+    clipforge::McpServer server(connection);
+
+    // stdout carries only protocol messages; anything else goes to stderr.
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        const QByteArray message = QByteArray::fromStdString(line).trimmed();
+        if (message.isEmpty()) {
+            continue;
+        }
+        if (const auto reply = server.handleLine(message)) {
+            std::cout.write(reply->constData(), reply->size());
+            std::cout << '\n' << std::flush;
+        }
+    }
+    return 0;
+}

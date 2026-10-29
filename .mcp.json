@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "clipforge": {
+      "command": "./build/windows/Release/clipforge-mcp.exe",
+      "args": []
+    }
+  }
+}

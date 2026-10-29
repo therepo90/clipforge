@@ -43,7 +43,11 @@ QToolButton#toolTab:hover { background: %hover%; color: %text%; }
 QToolButton#toolTab:checked { background: %deep%; color: white; border-bottom: 2px solid %accent%; }
 QToolButton#toolTab:disabled { color: %textDim%; }
 
-QListWidget#clipBin { color: %text%; padding: 8px; }
+QListWidget#clipBin { color: %text%; padding: 6px; }
+QWidget#clipBinPage, QScrollArea#clipBinScroll { background: %panel%; }
+QToolButton#groupHeader { background: %raised%; color: %text%; border: none; border-radius: 6px; padding: 6px 10px; font-weight: 600; text-align: left; }
+QToolButton#groupHeader:hover { background: %hover%; }
+QToolButton#groupHeader:!checked { color: %textMuted%; }
 QListWidget#clipBin::item { border-radius: 6px; padding: 4px; color: %text%; }
 QListWidget#clipBin::item:hover { background: %raised%; }
 QListWidget#clipBin::item:selected { background: %accent%; color: white; }
@@ -62,6 +66,7 @@ QLabel#timeDisplay { background: %deep%; color: %text%; border: 1px solid %borde
 QToolButton#editButton { border: none; border-radius: 5px; padding: 5px; }
 QToolButton#editButton:hover { background: %hover%; }
 QToolButton#editButton:disabled { background: transparent; }
+QToolButton#editButton:checked { background: %deep%; border: 1px solid %accent%; }
 QToolButton#addTrackButton { background: %raised%; border: 1px solid %border%; border-radius: 5px; color: %text%; font-weight: bold; }
 QToolButton#addTrackButton:hover { background: %accent%; color: white; }
 
@@ -94,6 +99,15 @@ QProgressBar { background: %deep%; border: 1px solid %border%; border-radius: 6p
 QProgressBar::chunk { background: %accent%; border-radius: 5px; }
 QLabel { color: %text%; }
 QLabel#hint { color: %textMuted%; }
+QLabel#section { color: %textDim%; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+QToolButton#galleryButton { background: %raised%; color: %text%; border: 1px solid %border%; border-radius: 8px; padding: 4px; font-size: 11px; }
+QToolButton#galleryButton:hover { background: %hover%; border-color: %accent%; }
+QToolButton#galleryButton:pressed { background: %accent%; color: white; }
+QToolButton#styleToggle { background: %deep%; color: %text%; border: 1px solid %border%; border-radius: 6px; }
+QToolButton#styleToggle:checked { background: %accent%; border-color: %accent%; color: white; }
+QScrollArea#calloutsScroll, QScrollArea#calloutsScroll > QWidget > QWidget { background: %panel%; }
+QPlainTextEdit, QSpinBox, QDoubleSpinBox { background: %deep%; color: %text%; border: 1px solid %border%; border-radius: 6px; padding: 4px 6px; selection-background-color: %accent%; }
+QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: %accent%; }
 )";
 
 QString styleSheet() {

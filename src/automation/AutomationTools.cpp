@@ -1,0 +1,128 @@
+#include "automation/AutomationTools.h"
+
+#include <QJsonObject>
+#include <QStringList>
+#include <QtGlobal>
+
+namespace clipforge {
+
+namespace {
+
+QJsonObject number(const QString& description) { return {{"type", "number"}, {"description", description}}; }
+QJsonObject integer(const QString& description) { return {{"type", "integer"}, {"description", description}}; }
+QJsonObject string(const QString& description) { return {{"type", "string"}, {"description", description}}; }
+QJsonObject boolean(const QString& description) { return {{"type", "boolean"}, {"description", description}}; }
+QJsonObject strings(const QString& description) {
+    return {{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}, {"description", description}};
+}
+QJsonObject integers(const QString& description) {
+    return {{"type", "array"}, {"items", QJsonObject{{"type", "integer"}}}, {"description", description}};
+}
+
+QJsonObject tool(const QString& name, const QString& description, const QJsonObject& properties = {},
+                 const QStringList& required = {}) {
+    QJsonObject schema{{"type", "object"}, {"properties", properties}};
+    if (!required.isEmpty()) {
+        schema.insert("required", QJsonArray::fromStringList(required));
+    }
+    return {{"name", name}, {"description", description}, {"inputSchema", schema}};
+}
+
+// The look of a callout, shared by add_callout and update_callout.
+QJsonObject calloutProperties(bool forUpdate) {
+    QJsonObject properties{
+        {"text", string("Text shown in Text, Rectangle and Ellipse callouts")},
+        {"x", number("Left edge as a fraction of the canvas width (0..1)")},
+        {"y", number("Top edge as a fraction of the canvas height (0..1)")},
+        {"width", number("Width as a fraction of the canvas width")},
+        {"height", number("Height as a fraction of the canvas height")},
+        {"font", string("Font family, e.g. Segoe UI")},
+        {"font_size", number("Text height as a fraction of the canvas height (e.g. 0.05)")},
+        {"bold", boolean("Bold text")},
+        {"italic", boolean("Italic text")},
+        {"text_color", string("Text colour, #RRGGBB or #AARRGGBB")},
+        {"fill_color", string("Fill colour (also the arrow's and highlight's colour), #RRGGBB or #AARRGGBB")},
+        {"border_color", string("Border colour, #RRGGBB or #AARRGGBB")},
+        {"border_width", number("Border or arrow thickness as a fraction of the canvas's shorter side (e.g. 0.006)")},
+        {"strength", number("0..1: how strongly Blur blurs or Spotlight darkens")},
+        {"fade_in_seconds", number("Fade-in length")},
+        {"fade_out_seconds", number("Fade-out length")},
+        {"start_seconds", number("Where on the timeline it starts")},
+        {"duration_seconds", number("How long it shows")},
+    };
+    if (!forUpdate) {
+        properties.insert("shape", QJsonObject{{"type", "string"},
+                                               {"enum", QJsonArray{"Text", "Rectangle", "Ellipse", "Arrow", "Highlight", "Spotlight", "Blur"}},
+                                               {"description", "The callout tool"}});
+    }
+    return properties;
+}
+
+} // namespace
+
+QJsonArray AutomationTools::definitions() {
+    return {
+        tool("get_state",
+             "The open project: canvas size, duration, playhead, tracks with their clips and callouts (ids, times in seconds), "
+             "the Clip Bin with groups. Call this first and after edits to see the result."),
+        tool("snapshot", "A PNG of the composed frame (video and callouts) at a time, to see what the edit looks like.",
+             {{"seconds", number("Time on the timeline (default: the playhead)")}, {"max_width", integer("Largest width of the image (default 960)")}}),
+        tool("import_media", "Imports media files (video, audio, images) into the Clip Bin.", {{"paths", strings("Absolute file paths")}},
+             {"paths"}),
+        tool("add_to_timeline",
+             "Puts a media file on the timeline (imports it into the Clip Bin first if needed). Without a track it goes on Track 1 "
+             "at the playhead, or on a new track when that place is taken.",
+             {{"path", string("Absolute path of the media file")},
+              {"track", integer("Track index, 0 = Track 1 (bottom); the number of tracks = a new track on top")},
+              {"start_seconds", number("Where it starts (default: the playhead)")}},
+             {"path"}),
+        tool("set_playhead", "Moves the playhead.", {{"seconds", number("Time on the timeline")}}, {"seconds"}),
+        tool("split", "Splits clips at a time (default: the playhead). With clip_ids only those clips; without, every unlocked track.",
+             {{"seconds", number("Where to split")}, {"clip_ids", integers("Clips to split")}}),
+        tool("delete_clips", "Removes clips. close_gap moves later clips on their tracks left (like Cut); otherwise a gap stays.",
+             {{"clip_ids", integers("Clips to remove")}, {"close_gap", boolean("Close the gaps (default false)")}}, {"clip_ids"}),
+        tool("delete_range", "Removes everything between two times on all unlocked tracks, cutting clips at the edges.",
+             {{"start_seconds", number("Start")}, {"end_seconds", number("End")}, {"close_gap", boolean("Close the gap (default true)")}},
+             {"start_seconds", "end_seconds"}),
+        tool("move_clip", "Moves a clip to a track and time; fails when it would overlap another clip.",
+             {{"clip_id", integer("The clip")}, {"track", integer("Target track index")}, {"start_seconds", number("New start")}},
+             {"clip_id", "track", "start_seconds"}),
+        tool("trim_clip", "Trims a clip to new start and/or end times on the timeline (within its media).",
+             {{"clip_id", integer("The clip")}, {"start_seconds", number("New start")}, {"end_seconds", number("New end")}}, {"clip_id"}),
+        tool("add_callout",
+             "Adds a callout (Text, Rectangle, Ellipse, Arrow, Highlight, Spotlight or Blur) over the video. Blur hides what is under it.",
+             calloutProperties(false), {"shape"}),
+        tool("update_callout", "Changes a callout's text, look, place on the canvas or timing.",
+             [] {
+                 QJsonObject properties = calloutProperties(true);
+                 properties.insert("clip_id", integer("The callout"));
+                 return properties;
+             }(),
+             {"clip_id"}),
+        tool("add_track", "Adds an empty track on top."),
+        tool("set_track", "Enables or disables a track (a disabled track takes no part in the video or sound) or locks it.",
+             {{"track", integer("Track index, 0 = Track 1")}, {"enabled", boolean("In the scene")}, {"locked", boolean("Locked against edits")}},
+             {"track"}),
+        tool("create_group", "Creates a Clip Bin group, optionally moving files into it.",
+             {{"name", string("Group name")}, {"paths", strings("Files to put in it")}}, {"name"}),
+        tool("move_to_group", "Moves Clip Bin files into a group (empty name = ungrouped).",
+             {{"paths", strings("Files")}, {"group", string("Group name")}}, {"paths", "group"}),
+        tool("undo", "Undoes the last edit."),
+        tool("redo", "Redoes the last undone edit."),
+        tool("new_project", "Starts a new, empty project (unsaved changes are discarded)."),
+        tool("open_project", "Opens a project file (*.cfproj); unsaved changes are discarded.", {{"path", string("Project file")}}, {"path"}),
+        tool("save_project", "Saves the project (to its file, the given path, or ~/Clipforge/<name>.cfproj).",
+             {{"path", string("Where to save (optional)")}}),
+        tool("produce",
+             "Renders the timeline to an MP4 (H.264 + AAC) and returns its path. Default: ~/Clipforge/<project name>.mp4 at up to 1080p.",
+             {{"path", string("Output .mp4 (optional)")}, {"max_shorter_side", integer("1080, 720 or 480 (default 1080)")}}),
+    };
+}
+
+QString AutomationTools::defaultPipeName() {
+    // One pipe per user: two users on one machine each drive their own Clipforge.
+    const QString user = qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER", QStringLiteral("user")));
+    return QStringLiteral("clipforge-automation-%1").arg(user);
+}
+
+} // namespace clipforge

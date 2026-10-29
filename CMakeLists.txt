@@ -9,7 +9,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 # Prebuilt binaries in deps/ (scripts/deps.sh); the presets point CMAKE_PREFIX_PATH and FFMPEG_ROOT there.
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Concurrent Multimedia Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Concurrent Multimedia Network Test)
 find_package(FFmpeg REQUIRED COMPONENTS avformat avcodec avutil swscale swresample)
 
 qt_standard_project_setup()
@@ -23,6 +23,7 @@ endif()
 
 # Core: project model and media access. No widgets, so tests run without a display.
 add_library(clipforge_core STATIC
+    src/core/Callouts.cpp
     src/core/Compositor.cpp
     src/core/EditHistory.cpp
     src/core/Playback.cpp
@@ -46,21 +47,35 @@ target_include_directories(clipforge_core PUBLIC src)
 target_link_libraries(clipforge_core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::Multimedia
     PRIVATE FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil FFmpeg::swscale FFmpeg::swresample)
 
+# Automation: the MCP protocol, the tool list and the local pipe between clipforge-mcp and the app (ADR 0011).
+add_library(clipforge_automation STATIC
+    src/automation/AutomationServer.cpp
+    src/automation/AutomationTools.cpp
+    src/automation/McpServer.cpp
+    src/automation/PipeConnection.cpp
+)
+target_include_directories(clipforge_automation PUBLIC src)
+target_link_libraries(clipforge_automation PUBLIC Qt6::Core Qt6::Network)
+
 add_library(clipforge_ui STATIC
+    src/ui/AutomationController.cpp
     src/ui/CalloutsPanel.cpp
     src/ui/ClipBinPanel.cpp
     src/ui/FrameView.cpp
+    src/ui/LibraryPanel.cpp
     src/ui/Icons.cpp
     src/ui/MainWindow.cpp
+    src/ui/MediaTileList.cpp
     src/ui/PreviewPanel.cpp
     src/ui/ProduceDialog.cpp
     src/ui/ShortcutsDialog.cpp
     src/ui/Theme.cpp
     src/ui/TimelinePanel.cpp
     src/ui/TimelineView.cpp
+    src/ui/Workspace.cpp
     src/ui/ToolPanel.cpp
 )
-target_link_libraries(clipforge_ui PUBLIC clipforge_core Qt6::Widgets)
+target_link_libraries(clipforge_ui PUBLIC clipforge_core clipforge_automation Qt6::Widgets)
 
 # The .exe's icon in Explorer comes from assets/clipforge.ico, written by clipforge-icon-export from the icon
 # drawn in code (Icons::appIcon).
@@ -75,6 +90,11 @@ target_link_libraries(clipforge-icon-export PRIVATE clipforge_ui)
 target_link_libraries(clipforge PRIVATE clipforge_ui FFmpeg::avutil)
 target_compile_definitions(clipforge PRIVATE CLIPFORGE_VERSION="${PROJECT_VERSION}")
 
+# The MCP server agents start over stdio; next to clipforge.exe, whose deployed Qt DLLs it uses.
+qt_add_executable(clipforge-mcp src/app/Mcp.main.cpp)
+target_link_libraries(clipforge-mcp PRIVATE clipforge_automation)
+add_dependencies(clipforge-mcp clipforge)
+
 set(CLIPFORGE_QT_BIN_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
 
 if(WIN32)
@@ -84,6 +104,7 @@ if(WIN32)
         COMMAND "${CLIPFORGE_QT_BIN_DIR}/windeployqt.exe" --no-translations --no-compiler-runtime
             --no-system-d3d-compiler --no-opengl-sw --verbose 0 "$<TARGET_FILE:clipforge>"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CLIPFORGE_FFMPEG_DLLS} "$<TARGET_FILE_DIR:clipforge>"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/library" "$<TARGET_FILE_DIR:clipforge>/library"
         VERBATIM
     )
 endif()
@@ -115,6 +136,12 @@ endfunction()
 clipforge_add_ui_test(MainWindowIntegrationTest src/ui/MainWindow.integration.test.cpp)
 # Needs a QGuiApplication for text rendering, so it runs like the window test.
 clipforge_add_ui_test(ExporterTest src/media/Exporter.test.cpp)
+clipforge_add_ui_test(CompositorTest src/core/Compositor.test.cpp)
+clipforge_add_test(CalloutsTest src/core/Callouts.test.cpp)
+clipforge_add_test(McpServerTest src/automation/McpServer.test.cpp)
+target_link_libraries(McpServerTest PRIVATE clipforge_automation)
+clipforge_add_test(AutomationServerTest src/automation/AutomationServer.test.cpp)
+target_link_libraries(AutomationServerTest PRIVATE clipforge_automation)
 clipforge_add_test(TimecodeTest src/core/Timecode.test.cpp)
 clipforge_add_test(TimelineTest src/core/Timeline.test.cpp)
 clipforge_add_test(TimelineEditorTest src/core/TimelineEditor.test.cpp)

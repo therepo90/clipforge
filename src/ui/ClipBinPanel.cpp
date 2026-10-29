@@ -1,200 +1,154 @@
 #include "ui/ClipBinPanel.h"
 
-#include "core/Timecode.h"
-#include "media/ThumbnailCache.h"
 #include "ui/Icons.h"
+#include "ui/MediaTileList.h"
 #include "ui/Theme.h"
-#include "ui/TimelineView.h"
 
-#include <QDataStream>
-#include <QDir>
-#include <QDragEnterEvent>
-#include <QFileInfo>
-#include <QListWidget>
+#include <QInputDialog>
 #include <QMenu>
-#include <QMimeData>
-#include <QPainter>
-#include <QPainterPath>
+#include <QMessageBox>
+#include <QScrollArea>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <functional>
 
 namespace clipforge {
 
 namespace {
 
-constexpr int kPathRole = Qt::UserRole;
-constexpr QSize kTileSize(160, 90);
-constexpr QSize kGridSize(184, 136);
-constexpr int kDisplayFramesPerSecond = 30;
-
-QStringList localFiles(const QMimeData* mime) {
-    QStringList files;
-    for (const QUrl& url : mime->urls()) {
-        if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
-            files.append(url.toLocalFile());
-        }
-    }
-    return files;
-}
-
-// The tile shown for a file: its poster frame (or a speaker for audio) with the duration in a badge.
-QPixmap tile(const QImage& poster, const MediaInfo& media) {
-    QPixmap pixmap(kTileSize * 2);
-    pixmap.setDevicePixelRatio(2);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QRectF box(QPointF(0, 0), QSizeF(kTileSize));
-    QPainterPath shape;
-    shape.addRoundedRect(box, 6, 6);
-    painter.setClipPath(shape);
-    painter.fillRect(box, Colors::deep);
-    if (!poster.isNull()) {
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        const QSizeF fitted = QSizeF(poster.size()).scaled(box.size(), Qt::KeepAspectRatio);
-        painter.drawImage(QRectF(QPointF((box.width() - fitted.width()) / 2, (box.height() - fitted.height()) / 2), fitted), poster);
-    } else {
-        Icons::paint(painter, media.video ? IconKind::Film : IconKind::Speaker, QRectF(box.center().x() - 18, box.center().y() - 18, 36, 36),
-                     Colors::textDim);
-    }
-    const QString duration = Timecode::format(media.durationUs, kDisplayFramesPerSecond).left(8);
-    QFont font = painter.font();
-    font.setPixelSize(11);
-    font.setBold(true);
-    painter.setFont(font);
-    const QRectF badge(box.right() - 62, box.bottom() - 20, 58, 16);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0, 0, 0, 170));
-    painter.drawRoundedRect(badge, 4, 4);
-    painter.setPen(Qt::white);
-    painter.drawText(badge, Qt::AlignCenter, duration);
-    return pixmap;
-}
-
-QString describe(const MediaInfo& media) {
-    QStringList lines{QDir::toNativeSeparators(media.path),
-                      QObject::tr("Duration: %1").arg(Timecode::format(media.durationUs, kDisplayFramesPerSecond))};
-    if (media.video) {
-        lines << QObject::tr("Video: %1×%2, %3 fps, %4")
-                     .arg(media.video->width)
-                     .arg(media.video->height)
-                     .arg(media.video->framesPerSecond, 0, 'f', 2)
-                     .arg(media.video->codec);
-    }
-    if (media.audio) {
-        lines << QObject::tr("Audio: %1 Hz, %2 ch, %3").arg(media.audio->sampleRate).arg(media.audio->channels).arg(media.audio->codec);
-    }
-    lines << QObject::tr("Drag to the timeline, double-click to preview");
-    return lines.join(QLatin1Char('\n'));
-}
-
-// Drags carry the file's path and duration (so the timeline can show where the clip will land); drops of
-// files from the file manager are imported.
-class ClipBinList final : public QListWidget {
-public:
-    ClipBinList(ClipBinPanel& panel, QWidget* parent) : QListWidget(parent), m_panel(panel) {}
-
-    std::function<qint64(const QString&)> durationOf;
-
-protected:
-    QStringList mimeTypes() const override { return {QString::fromLatin1(TimelineView::kMediaMimeType)}; }
-
-    QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override {
-        if (items.isEmpty()) {
-            return nullptr;
-        }
-        const QString path = items.first()->data(kPathRole).toString();
-        QByteArray payload;
-        QDataStream stream(&payload, QIODevice::WriteOnly);
-        stream << path << durationOf(path);
-        auto* mime = new QMimeData;
-        mime->setData(QString::fromLatin1(TimelineView::kMediaMimeType), payload);
-        return mime;
-    }
-
-    void dragEnterEvent(QDragEnterEvent* event) override {
-        if (!localFiles(event->mimeData()).isEmpty()) {
-            event->acceptProposedAction();
-        } else {
-            event->ignore();
-        }
-    }
-
-    void dragMoveEvent(QDragMoveEvent* event) override {
-        if (!localFiles(event->mimeData()).isEmpty()) {
-            event->acceptProposedAction();
-        } else {
-            event->ignore();
-        }
-    }
-
-    void dropEvent(QDropEvent* event) override {
-        const QStringList files = localFiles(event->mimeData());
-        if (!files.isEmpty()) {
-            event->acceptProposedAction();
-            emit m_panel.filesDropped(files);
-        }
-    }
-
-    void paintEvent(QPaintEvent* event) override {
-        QListWidget::paintEvent(event);
-        if (count() > 0) {
-            return;
-        }
-        QPainter painter(viewport());
-        painter.setRenderHint(QPainter::Antialiasing);
-        const QRectF area = QRectF(viewport()->rect()).adjusted(16, 16, -16, -16);
-        painter.setPen(QPen(Colors::border, 1.5, Qt::DashLine));
-        painter.drawRoundedRect(area, 10, 10);
-        Icons::paint(painter, IconKind::Import, QRectF(area.center().x() - 24, area.center().y() - 56, 48, 48), Colors::textDim);
-        painter.setPen(Colors::textMuted);
-        painter.drawText(area.adjusted(0, 40, 0, 0), Qt::AlignCenter,
-                         QObject::tr("Drag media files here\nor use File › Import media… (Ctrl+I)"));
-    }
-
-private:
-    ClipBinPanel& m_panel;
-};
+// The object name sections carry their group in, so the context menu knows which group a click was in.
+constexpr const char* kGroupProperty = "clipBinGroup";
 
 } // namespace
 
 ClipBinPanel::ClipBinPanel(ThumbnailCache& thumbnails, QWidget* parent) : QWidget(parent), m_thumbnails(thumbnails) {
-    auto* list = new ClipBinList(*this, this);
-    list->durationOf = [this](const QString& path) {
-        const MediaInfo* media = mediaFor(path);
-        return media != nullptr ? static_cast<qint64>(media->durationUs) : qint64{0};
-    };
-    m_list = list;
-    m_list->setObjectName(QStringLiteral("clipBin"));
-    m_list->setViewMode(QListView::IconMode);
-    m_list->setIconSize(kTileSize);
-    m_list->setGridSize(kGridSize);
-    m_list->setResizeMode(QListView::Adjust);
-    m_list->setMovement(QListView::Static);
-    m_list->setWordWrap(true);
-    m_list->setTextElideMode(Qt::ElideMiddle);
-    m_list->setUniformItemSizes(true);
-    m_list->setSpacing(4);
-    m_list->setDragEnabled(true);
-    m_list->setAcceptDrops(true);
-    m_list->setDragDropMode(QAbstractItemView::DragDrop);
-    m_list->setDefaultDropAction(Qt::CopyAction);
-    m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_list->setContextMenuPolicy(Qt::CustomContextMenu);
-
+    auto* scroll = new QScrollArea(this);
+    scroll->setObjectName(QStringLiteral("clipBinScroll"));
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    m_page = new QWidget;
+    m_page->setObjectName(QStringLiteral("clipBinPage"));
+    m_sections = new QVBoxLayout(m_page);
+    m_sections->setContentsMargins(6, 6, 6, 6);
+    m_sections->setSpacing(4);
+    scroll->setWidget(m_page);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(m_list);
+    layout->addWidget(scroll);
+    rebuild();
+}
 
-    connect(m_list, &QListWidget::customContextMenuRequested, this, &ClipBinPanel::showContextMenu);
-    connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-        if (const MediaInfo* media = mediaFor(item->data(kPathRole).toString())) {
+QList<MediaTileList*> ClipBinPanel::lists() const { return m_page->findChildren<MediaTileList*>(); }
+
+void ClipBinPanel::rebuild() {
+    const QStringList selected = selectedPaths();
+    while (QLayoutItem* item = m_sections->takeAt(0)) {
+        if (QWidget* widget = item->widget()) {
+            // Detached at once (so lookups find only the new sections), deleted once events in flight are done.
+            widget->hide();
+            widget->setParent(nullptr);
+            widget->deleteLater();
+        }
+        delete item;
+    }
+
+    QStringList ungrouped;
+    for (const MediaInfo& media : m_media) {
+        if (groupOf(media.path).isEmpty()) {
+            ungrouped.append(media.path);
+        }
+    }
+    for (const ClipBinGroup& group : m_groups) {
+        addSection(group.name, group.name, group.paths, group.collapsed);
+    }
+    // Without groups the bin is one plain grid; with groups, the ungrouped files get their own section.
+    if (m_groups.isEmpty()) {
+        addSection(QString(), QString(), ungrouped, false);
+    } else if (!ungrouped.isEmpty()) {
+        addSection(QString(), tr("Ungrouped"), ungrouped, false);
+    }
+    m_sections->addStretch();
+
+    for (MediaTileList* list : lists()) {
+        for (const QString& path : selected) {
+            if (QListWidgetItem* item = list->itemFor(path)) {
+                item->setSelected(true);
+            }
+        }
+    }
+}
+
+void ClipBinPanel::addSection(const QString& group, const QString& title, const QStringList& paths, bool collapsed) {
+    auto* list = new MediaTileList(m_thumbnails, m_page);
+    list->setProperty(kGroupProperty, group);
+    list->setAcceptsMoves(true);
+    const bool plain = title.isEmpty();
+    list->setFitsContent(!plain);
+    list->setEmptyHint(plain ? tr("Drag media files here\nor use File › Import media… (Ctrl+I)") : tr("Drag clips here"));
+    if (plain) {
+        list->setMinimumHeight(260);
+    }
+    for (const QString& path : paths) {
+        if (const MediaInfo* media = mediaFor(path)) {
+            list->addMedia(*media);
+        }
+    }
+
+    if (!plain) {
+        auto* header = new QToolButton(m_page);
+        header->setObjectName(QStringLiteral("groupHeader"));
+        header->setProperty(kGroupProperty, group);
+        header->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        header->setIcon(Icons::icon(IconKind::Folder));
+        header->setCheckable(true);
+        header->setChecked(!collapsed);
+        header->setText(QStringLiteral("%1 %2   %3").arg(collapsed ? QStringLiteral("▸") : QStringLiteral("▾"), title).arg(paths.size()));
+        header->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        header->setToolTip(group.isEmpty() ? tr("Files that are in no group") : tr("Click to fold; right-click to rename or delete"));
+        header->setContextMenuPolicy(Qt::CustomContextMenu);
+        header->setFocusPolicy(Qt::NoFocus);
+        m_sections->addWidget(header);
+        list->setVisible(!collapsed);
+        connect(header, &QToolButton::toggled, this, [this, group](bool open) {
+            for (ClipBinGroup& g : m_groups) {
+                if (g.name == group) {
+                    g.collapsed = !open;
+                }
+            }
+            emit contentsChanged();
+            rebuild();
+        });
+        if (!group.isEmpty()) {
+            connect(header, &QToolButton::customContextMenuRequested, this,
+                    [this, group, header](const QPoint& position) { showGroupMenu(group, header->mapToGlobal(position)); });
+        }
+    }
+    m_sections->addWidget(list, plain ? 1 : 0);
+
+    connect(list, &MediaTileList::customContextMenuRequested, this,
+            [this, list](const QPoint& position) { showContextMenu(list, position); });
+    connect(list, &MediaTileList::tileActivated, this, [this](const QString& path) {
+        if (const MediaInfo* media = mediaFor(path)) {
             emit previewRequested(*media);
         }
     });
-    connect(&m_thumbnails, &ThumbnailCache::ready, this, &ClipBinPanel::updateIcon);
+    connect(list, &MediaTileList::filesDropped, this, &ClipBinPanel::filesDropped);
+    connect(list, &MediaTileList::tilesMovedHere, this, [this, group](const QStringList& moved) {
+        // Deferred: the drag that delivered this still runs inside the list about to be rebuilt.
+        QMetaObject::invokeMethod(this, [this, moved, group] { moveToGroup(moved, group); }, Qt::QueuedConnection);
+    });
+    // One selection across all groups.
+    connect(list, &QListWidget::itemSelectionChanged, this, [this, list] {
+        if (list->selectedItems().isEmpty()) {
+            return;
+        }
+        for (MediaTileList* other : lists()) {
+            if (other != list) {
+                other->clearSelection();
+            }
+        }
+    });
 }
 
 void ClipBinPanel::addMedia(const MediaInfo& media) {
@@ -202,16 +156,7 @@ void ClipBinPanel::addMedia(const MediaInfo& media) {
         return;
     }
     m_media.append(media);
-    auto* item = new QListWidgetItem(QFileInfo(media.path).fileName());
-    item->setData(kPathRole, media.path);
-    item->setToolTip(describe(media));
-    item->setTextAlignment(Qt::AlignHCenter | Qt::AlignTop);
-    item->setFlags(item->flags() | Qt::ItemIsDragEnabled);
-    m_list->addItem(item);
-    updateIcon(media.path);
-    if (media.video) {
-        m_thumbnails.request(media.path, media.durationUs);
-    }
+    rebuild();
     emit contentsChanged();
 }
 
@@ -220,17 +165,19 @@ void ClipBinPanel::removeMedia(const QStringList& paths) {
         return;
     }
     for (const QString& path : paths) {
-        delete itemFor(path);
-        m_media.erase(std::remove_if(m_media.begin(), m_media.end(), [&](const MediaInfo& m) { return m.path == path; }),
-                      m_media.end());
+        m_media.erase(std::remove_if(m_media.begin(), m_media.end(), [&](const MediaInfo& m) { return m.path == path; }), m_media.end());
+        for (ClipBinGroup& group : m_groups) {
+            group.paths.removeAll(path);
+        }
     }
-    m_list->viewport()->update();
+    rebuild();
     emit contentsChanged();
 }
 
 void ClipBinPanel::clear() {
-    m_list->clear();
     m_media.clear();
+    m_groups.clear();
+    rebuild();
     emit contentsChanged();
 }
 
@@ -247,61 +194,173 @@ QStringList ClipBinPanel::paths() const {
     return result;
 }
 
-bool ClipBinPanel::hasListFocus() const { return m_list->hasFocus(); }
-
-void ClipBinPanel::removeSelected() {
-    QStringList paths;
-    for (const QListWidgetItem* item : m_list->selectedItems()) {
-        paths.append(item->data(kPathRole).toString());
-    }
-    removeMedia(paths);
+bool ClipBinPanel::hasListFocus() const {
+    const QList<MediaTileList*> all = lists();
+    return std::any_of(all.begin(), all.end(), [](MediaTileList* list) { return list->hasFocus(); });
 }
+
+QStringList ClipBinPanel::selectedPaths() const {
+    QStringList result;
+    for (MediaTileList* list : lists()) {
+        result.append(list->selectedPaths());
+    }
+    return result;
+}
+
+void ClipBinPanel::removeSelected() { removeMedia(selectedPaths()); }
 
 void ClipBinPanel::activate(const QString& path) {
-    if (QListWidgetItem* item = itemFor(path)) {
-        m_list->setCurrentItem(item);
-        emit m_list->itemDoubleClicked(item);
+    for (MediaTileList* list : lists()) {
+        if (QListWidgetItem* item = list->itemFor(path)) {
+            list->setCurrentItem(item);
+            emit list->itemDoubleClicked(item);
+            return;
+        }
     }
 }
 
-void ClipBinPanel::showContextMenu(const QPoint& position) {
-    QListWidgetItem* item = m_list->itemAt(position);
+void ClipBinPanel::setGroups(const QVector<ClipBinGroup>& groups) {
+    m_groups.clear();
+    for (ClipBinGroup group : groups) {
+        group.paths.erase(std::remove_if(group.paths.begin(), group.paths.end(), [this](const QString& p) { return mediaFor(p) == nullptr; }),
+                          group.paths.end());
+        m_groups.append(group);
+    }
+    rebuild();
+}
+
+QString ClipBinPanel::groupOf(const QString& path) const {
+    for (const ClipBinGroup& group : m_groups) {
+        if (group.paths.contains(path)) {
+            return group.name;
+        }
+    }
+    return {};
+}
+
+bool ClipBinPanel::createGroup(const QString& name, const QStringList& paths) {
+    const QString trimmed = name.trimmed();
+    const bool taken = std::any_of(m_groups.begin(), m_groups.end(), [&](const ClipBinGroup& g) { return g.name == trimmed; });
+    if (trimmed.isEmpty() || taken) {
+        return false;
+    }
+    m_groups.append(ClipBinGroup{trimmed, {}, false});
+    moveToGroup(paths, trimmed);
+    rebuild();
+    emit contentsChanged();
+    return true;
+}
+
+void ClipBinPanel::moveToGroup(const QStringList& paths, const QString& group) {
+    for (const QString& path : paths) {
+        if (mediaFor(path) == nullptr) {
+            continue;
+        }
+        for (ClipBinGroup& g : m_groups) {
+            g.paths.removeAll(path);
+        }
+        for (ClipBinGroup& g : m_groups) {
+            if (g.name == group) {
+                g.paths.append(path);
+            }
+        }
+    }
+    rebuild();
+    emit contentsChanged();
+}
+
+bool ClipBinPanel::renameGroup(const QString& from, const QString& to) {
+    const QString trimmed = to.trimmed();
+    const bool taken = std::any_of(m_groups.begin(), m_groups.end(), [&](const ClipBinGroup& g) { return g.name == trimmed; });
+    if (trimmed.isEmpty() || taken) {
+        return false;
+    }
+    for (ClipBinGroup& group : m_groups) {
+        if (group.name == from) {
+            group.name = trimmed;
+        }
+    }
+    rebuild();
+    emit contentsChanged();
+    return true;
+}
+
+void ClipBinPanel::deleteGroup(const QString& name) {
+    m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(), [&](const ClipBinGroup& g) { return g.name == name; }),
+                   m_groups.end());
+    rebuild();
+    emit contentsChanged();
+}
+
+void ClipBinPanel::newGroupFromSelection() {
+    const QStringList selected = selectedPaths();
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, tr("New group"), tr("Group name:"), QLineEdit::Normal,
+                                               tr("Group %1").arg(m_groups.size() + 1), &ok);
+    if (ok && !createGroup(name, selected)) {
+        QMessageBox::warning(this, tr("New group"), tr("A group needs a name that no other group has."));
+    }
+}
+
+void ClipBinPanel::showGroupMenu(const QString& group, const QPoint& globalPosition) {
+    QMenu menu(this);
+    menu.addAction(tr("Rename group..."), this, [this, group] {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Rename group"), tr("Group name:"), QLineEdit::Normal, group, &ok);
+        if (ok) {
+            renameGroup(group, name);
+        }
+    });
+    menu.addAction(tr("Delete group (keep its clips)"), this, [this, group] { deleteGroup(group); });
+    menu.exec(globalPosition);
+}
+
+void ClipBinPanel::showContextMenu(MediaTileList* list, const QPoint& position) {
+    QListWidgetItem* item = list->itemAt(position);
     QMenu menu(this);
     if (item != nullptr) {
         if (!item->isSelected()) {
-            m_list->setCurrentItem(item);
+            list->setCurrentItem(item);
         }
-        const MediaInfo media = *mediaFor(item->data(kPathRole).toString());
+        const MediaInfo media = *mediaFor(item->data(Qt::UserRole).toString());
         menu.addAction(Icons::icon(IconKind::Film), tr("Add to timeline at playhead"), this,
                        [this, media] { emit addToTimelineRequested(media); });
         menu.addAction(Icons::icon(IconKind::Play, Colors::text), tr("Preview"), this, [this, media] { emit previewRequested(media); });
         menu.addSeparator();
-        QAction* remove = menu.addAction(tr("Remove from Clip Bin"), this, &ClipBinPanel::removeSelected);
-        remove->setShortcut(QKeySequence(Qt::Key_Delete));
+        QMenu* moveTo = menu.addMenu(Icons::icon(IconKind::Folder), tr("Move to group"));
+        moveTo->addAction(tr("New group..."), this, &ClipBinPanel::newGroupFromSelection);
+        if (!m_groups.isEmpty()) {
+            moveTo->addSeparator();
+        }
+        const QStringList selected = selectedPaths();
+        for (const ClipBinGroup& group : m_groups) {
+            moveTo->addAction(group.name, this, [this, selected, name = group.name] { moveToGroup(selected, name); });
+        }
+        if (!m_groups.isEmpty()) {
+            moveTo->addSeparator();
+            moveTo->addAction(tr("Ungrouped"), this, [this, selected] { moveToGroup(selected, QString()); });
+        }
+        menu.addSeparator();
+        menu.addAction(tr("Remove from Clip Bin"), this, &ClipBinPanel::removeSelected)->setShortcut(QKeySequence(Qt::Key_Delete));
         menu.addSeparator();
     }
+    menu.addAction(Icons::icon(IconKind::Folder), tr("New group..."), this, &ClipBinPanel::newGroupFromSelection);
+    const QString group = list->property(kGroupProperty).toString();
+    if (!group.isEmpty()) {
+        menu.addAction(tr("Rename group..."), this, [this, group] {
+            bool ok = false;
+            const QString name = QInputDialog::getText(this, tr("Rename group"), tr("Group name:"), QLineEdit::Normal, group, &ok);
+            if (ok) {
+                renameGroup(group, name);
+            }
+        });
+        menu.addAction(tr("Delete group (keep its clips)"), this, [this, group] { deleteGroup(group); });
+    }
+    menu.addSeparator();
     menu.addAction(Icons::icon(IconKind::Import), tr("Import media..."), this, [this] { emit importRequested(); })
         ->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
-    QAction* unused = menu.addAction(tr("Remove unused clips"), this, [this] { emit removeUnusedRequested(); });
-    unused->setEnabled(!m_media.isEmpty());
-    menu.exec(m_list->viewport()->mapToGlobal(position));
-}
-
-void ClipBinPanel::updateIcon(const QString& path) {
-    QListWidgetItem* item = itemFor(path);
-    const MediaInfo* media = mediaFor(path);
-    if (item != nullptr && media != nullptr) {
-        item->setIcon(QIcon(tile(m_thumbnails.poster(path), *media)));
-    }
-}
-
-QListWidgetItem* ClipBinPanel::itemFor(const QString& path) const {
-    for (int row = 0; row < m_list->count(); ++row) {
-        if (m_list->item(row)->data(kPathRole).toString() == path) {
-            return m_list->item(row);
-        }
-    }
-    return nullptr;
+    menu.addAction(tr("Remove unused clips"), this, [this] { emit removeUnusedRequested(); })->setEnabled(!m_media.isEmpty());
+    menu.exec(list->viewport()->mapToGlobal(position));
 }
 
 } // namespace clipforge

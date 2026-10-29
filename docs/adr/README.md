@@ -13,3 +13,6 @@ rewritten; they are marked `Superseded by NNNN` or `Amended by NNNN`.
 | [0006](0006-audio-playback.md) | Audio playback and waveforms | Accepted |
 | [0007](0007-callouts-canvas-and-produce.md) | Callouts, the canvas and Produce | Accepted |
 | [0008](0008-projects-look-and-clip-bin.md) | Project files, the editor's look and the Clip Bin | Accepted |
+| [0009](0009-callout-tools-tracks-and-snapping.md) | Callout tools, canvas editing, track enabling and snapping | Accepted |
+| [0010](0010-clip-bin-groups-library-and-workspace.md) | Clip Bin groups, the Library and the Clipforge folder | Accepted |
+| [0011](0011-mcp-automation.md) | Driving the app from agents over MCP | Accepted |

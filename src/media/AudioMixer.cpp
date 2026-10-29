@@ -8,7 +8,8 @@ void AudioMixer::setTimeline(const Timeline& timeline) {
     m_clips.clear();
     for (const ClipId id : timeline.clipIds()) {
         const Clip* clip = timeline.clip(id);
-        if (clip->hasAudio) {
+        // Disabled tracks are not heard.
+        if (clip->hasAudio && timeline.track(timeline.trackOf(id)).enabled) {
             m_clips.push_back(*clip);
         }
     }

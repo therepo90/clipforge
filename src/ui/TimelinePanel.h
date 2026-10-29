@@ -24,6 +24,8 @@ public:
 
     // Toolbar buttons trigger these window actions, so menus, keys and buttons share one behaviour.
     void setEditActions(QAction* undo, QAction* redo, QAction* cut, QAction* split, QAction* copy, QAction* paste);
+    // The magnet button on the toolbar.
+    void setSnapAction(QAction* snapping);
 
     void zoomIn();
     void zoomOut();
@@ -43,6 +45,7 @@ private:
     QSlider* m_zoom = nullptr;
     QScrollBar* m_horizontalScroll = nullptr;
     QList<QToolButton*> m_editButtons;
+    QToolButton* m_snapButton = nullptr;
 };
 
 } // namespace clipforge

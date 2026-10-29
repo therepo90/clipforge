@@ -1,5 +1,7 @@
 #include "ui/ProduceDialog.h"
 
+#include "ui/Workspace.h"
+
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -28,11 +30,9 @@ QString freePath(const QString& folder, const QString& name) {
 
 } // namespace
 
-ProduceDialog::ProduceDialog(QWidget* parent)
-    : QDialog(parent), m_preset(new QComboBox(this)), m_name(new QLineEdit(kDefaultName, this)),
-      m_folder(new QLineEdit(QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation))
-                                 .filePath(QStringLiteral("Clipforge")),
-                             this)) {
+ProduceDialog::ProduceDialog(const QString& projectName, QWidget* parent)
+    : QDialog(parent), m_preset(new QComboBox(this)), m_name(new QLineEdit(projectName.isEmpty() ? kDefaultName : projectName, this)),
+      m_folder(new QLineEdit(QDir::toNativeSeparators(Workspace::folder()), this)) {
     setWindowTitle(tr("Production Wizard"));
     m_preset->addItem(tr("MP4 only (up to 1080p)"), 1080);
     m_preset->addItem(tr("MP4 only (up to 720p)"), 720);

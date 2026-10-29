@@ -1,5 +1,6 @@
 #include "core/TimelineEditor.h"
 
+#include "core/Callouts.h"
 #include "core/Timecode.h"
 
 #include <QFileInfo>
@@ -53,11 +54,14 @@ ClipId TimelineEditor::addMedia(const MediaInfo& media, int track, std::int64_t 
 
 ClipId TimelineEditor::addMediaAtPlayhead(const MediaInfo& media) { return addMedia(media, 0, m_playheadUs); }
 
-ClipId TimelineEditor::addCallout(const QString& text) {
+ClipId TimelineEditor::addCallout(const QString& text) { return addCallout(Callouts::defaults(CalloutShape::Text), text); }
+
+ClipId TimelineEditor::addCallout(const CalloutStyle& style, const QString& text) {
     Clip clip;
     clip.kind = ClipKind::Callout;
-    clip.text = text;
-    clip.name = text;
+    clip.callout = style;
+    clip.text = Callouts::hasText(style.shape) ? text : QString();
+    clip.name = clip.text.isEmpty() ? Callouts::name(style.shape) : clip.text;
     clip.startUs = m_playheadUs;
     clip.durationUs = kDefaultCalloutDurationUs;
     clip.hasVideo = false;
@@ -78,6 +82,23 @@ ClipId TimelineEditor::addCallout(const QString& text) {
     return id;
 }
 
+void TimelineEditor::setCalloutStyle(ClipId id, const CalloutStyle& style) {
+    const Clip* current = m_timeline.clip(id);
+    if (current == nullptr || current->kind != ClipKind::Callout || isLocked(id)) {
+        return;
+    }
+    Timeline next = m_timeline;
+    Clip changed = *current;
+    changed.callout = style;
+    if (!Callouts::hasText(style.shape)) {
+        changed.text.clear();
+        changed.name = Callouts::name(style.shape);
+    }
+    const int track = next.trackOf(id);
+    next.removeClip(id);
+    next.placeClip(track, changed);
+    commit(next);
+}
 void TimelineEditor::setCalloutText(ClipId id, const QString& text) {
     const Clip* current = m_timeline.clip(id);
     if (current == nullptr || current->kind != ClipKind::Callout || current->text == text) {
@@ -86,7 +107,7 @@ void TimelineEditor::setCalloutText(ClipId id, const QString& text) {
     Timeline next = m_timeline;
     Clip changed = *current;
     changed.text = text;
-    changed.name = text;
+    changed.name = text.isEmpty() ? Callouts::name(changed.callout.shape) : text;
     const int track = next.trackOf(id);
     next.removeClip(id);
     next.placeClip(track, changed);
@@ -104,6 +125,13 @@ void TimelineEditor::setTrackLocked(int track, bool locked) {
     m_timeline.setTrackLocked(track, locked);
     ++m_revision;
     pruneSelection();
+    emit changed();
+}
+
+void TimelineEditor::setTrackEnabled(int track, bool enabled) {
+    // Like locking, a view of the scene rather than an edit: no undo step, but the project changes.
+    m_timeline.setTrackEnabled(track, enabled);
+    ++m_revision;
     emit changed();
 }
 

@@ -13,6 +13,8 @@ int Timeline::addTrack() {
 
 void Timeline::setTrackLocked(int index, bool locked) { m_tracks[index].locked = locked; }
 
+void Timeline::setTrackEnabled(int index, bool enabled) { m_tracks[index].enabled = enabled; }
+
 bool Timeline::fits(int track, std::int64_t startUs, std::int64_t durationUs, ClipId ignore) const {
     if (track < 0 || track >= trackCount() || startUs < 0 || durationUs <= 0) {
         return false;
@@ -189,6 +191,9 @@ QVector<ClipId> Timeline::clipIds() const {
 
 std::optional<ClipAt> Timeline::videoClipAt(std::int64_t positionUs) const {
     for (int trackIndex = trackCount() - 1; trackIndex >= 0; --trackIndex) {
+        if (!m_tracks[trackIndex].enabled) {
+            continue;
+        }
         for (const Clip& c : m_tracks[trackIndex].clips) {
             if (c.hasVideo && c.covers(positionUs)) {
                 return ClipAt{c, trackIndex, c.sourceInUs + (positionUs - c.startUs)};
@@ -201,6 +206,9 @@ std::optional<ClipAt> Timeline::videoClipAt(std::int64_t positionUs) const {
 QVector<Clip> Timeline::calloutsAt(std::int64_t positionUs) const {
     QVector<Clip> callouts;
     for (const Track& track : m_tracks) {
+        if (!track.enabled) {
+            continue;
+        }
         for (const Clip& c : track.clips) {
             if (c.kind == ClipKind::Callout && c.covers(positionUs)) {
                 callouts.append(c);

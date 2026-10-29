@@ -1,5 +1,7 @@
 #include "core/ProjectFile.h"
 
+#include "core/Callouts.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -20,8 +22,27 @@ constexpr auto canvas = "canvas";
 constexpr auto width = "width";
 constexpr auto height = "height";
 constexpr auto clipBin = "clipBin";
+constexpr auto groups = "clipBinGroups";
+constexpr auto collapsed = "collapsed";
 constexpr auto tracks = "tracks";
 constexpr auto locked = "locked";
+constexpr auto enabled = "enabled";
+constexpr auto callout = "callout";
+constexpr auto shape = "shape";
+constexpr auto rect = "rect";
+constexpr auto flipX = "flipX";
+constexpr auto flipY = "flipY";
+constexpr auto font = "font";
+constexpr auto fontSize = "fontSize";
+constexpr auto bold = "bold";
+constexpr auto italic = "italic";
+constexpr auto textColor = "textColor";
+constexpr auto fillColor = "fillColor";
+constexpr auto borderColor = "borderColor";
+constexpr auto borderWidth = "borderWidth";
+constexpr auto strength = "strength";
+constexpr auto fadeIn = "fadeInUs";
+constexpr auto fadeOut = "fadeOutUs";
 constexpr auto clips = "clips";
 constexpr auto id = "id";
 constexpr auto kind = "kind";
@@ -58,6 +79,54 @@ qint64 number(const QJsonObject& object, const char* name) {
     return static_cast<qint64>(object.value(QLatin1String(name)).toDouble());
 }
 
+QJsonObject calloutToJson(const CalloutStyle& style) {
+    return {
+        {key::shape, Callouts::name(style.shape)},
+        {key::rect, QJsonArray{style.rect.x(), style.rect.y(), style.rect.width(), style.rect.height()}},
+        {key::flipX, style.flipX},
+        {key::flipY, style.flipY},
+        {key::font, style.fontFamily},
+        {key::fontSize, style.fontSize},
+        {key::bold, style.bold},
+        {key::italic, style.italic},
+        {key::textColor, style.textColor.name(QColor::HexArgb)},
+        {key::fillColor, style.fillColor.name(QColor::HexArgb)},
+        {key::borderColor, style.borderColor.name(QColor::HexArgb)},
+        {key::borderWidth, style.borderWidth},
+        {key::strength, style.strength},
+        {key::fadeIn, static_cast<qint64>(style.fadeInUs)},
+        {key::fadeOut, static_cast<qint64>(style.fadeOutUs)},
+    };
+}
+
+// Missing fields keep the tool's defaults, so older projects open with sensible looks.
+CalloutStyle calloutFromJson(const QJsonObject& object) {
+    const CalloutShape shape = Callouts::fromName(object.value(QLatin1String(key::shape)).toString()).value_or(CalloutShape::Text);
+    CalloutStyle style = Callouts::defaults(shape);
+    const QJsonArray rect = object.value(QLatin1String(key::rect)).toArray();
+    if (rect.size() == 4) {
+        style.rect = QRectF(rect.at(0).toDouble(), rect.at(1).toDouble(), rect.at(2).toDouble(), rect.at(3).toDouble());
+    }
+    const auto color = [&](const char* name, const QColor& fallback) {
+        const QColor value = QColor::fromString(object.value(QLatin1String(name)).toString());
+        return value.isValid() ? value : fallback;
+    };
+    style.flipX = object.value(QLatin1String(key::flipX)).toBool(style.flipX);
+    style.flipY = object.value(QLatin1String(key::flipY)).toBool(style.flipY);
+    style.fontFamily = object.value(QLatin1String(key::font)).toString(style.fontFamily);
+    style.fontSize = object.value(QLatin1String(key::fontSize)).toDouble(style.fontSize);
+    style.bold = object.value(QLatin1String(key::bold)).toBool(style.bold);
+    style.italic = object.value(QLatin1String(key::italic)).toBool(style.italic);
+    style.textColor = color(key::textColor, style.textColor);
+    style.fillColor = color(key::fillColor, style.fillColor);
+    style.borderColor = color(key::borderColor, style.borderColor);
+    style.borderWidth = object.value(QLatin1String(key::borderWidth)).toDouble(style.borderWidth);
+    style.strength = object.value(QLatin1String(key::strength)).toDouble(style.strength);
+    style.fadeInUs = object.contains(QLatin1String(key::fadeIn)) ? number(object, key::fadeIn) : style.fadeInUs;
+    style.fadeOutUs = object.contains(QLatin1String(key::fadeOut)) ? number(object, key::fadeOut) : style.fadeOutUs;
+    return style;
+}
+
 } // namespace
 
 QString ProjectFile::save(const QString& path, const ProjectData& project) {
@@ -67,6 +136,14 @@ QString ProjectFile::save(const QString& path, const ProjectData& project) {
     QJsonArray clipBin;
     for (const QString& media : project.clipBin) {
         clipBin.append(mediaPath(projectDir, media));
+    }
+    QJsonArray groups;
+    for (const ClipBinGroup& group : project.groups) {
+        QJsonArray members;
+        for (const QString& media : group.paths) {
+            members.append(mediaPath(projectDir, media));
+        }
+        groups.append(QJsonObject{{key::name, group.name}, {key::collapsed, group.collapsed}, {key::clips, members}});
     }
     QJsonArray tracks;
     for (int index = 0; index < timeline.trackCount(); ++index) {
@@ -85,6 +162,7 @@ QString ProjectFile::save(const QString& path, const ProjectData& project) {
             };
             if (clip.kind == ClipKind::Callout) {
                 object.insert(QLatin1String(key::text), clip.text);
+                object.insert(QLatin1String(key::callout), calloutToJson(clip.callout));
             } else {
                 const QJsonObject paths = mediaPath(projectDir, clip.mediaPath);
                 for (auto it = paths.begin(); it != paths.end(); ++it) {
@@ -93,13 +171,14 @@ QString ProjectFile::save(const QString& path, const ProjectData& project) {
             }
             clips.append(object);
         }
-        tracks.append(QJsonObject{{key::locked, timeline.track(index).locked}, {key::clips, clips}});
+        tracks.append(QJsonObject{{key::locked, timeline.track(index).locked}, {key::enabled, timeline.track(index).enabled}, {key::clips, clips}});
     }
     const QJsonObject root{
         {key::format, kFormatName},
         {key::version, kFormatVersion},
         {key::canvas, QJsonObject{{key::width, timeline.canvasSize().width()}, {key::height, timeline.canvasSize().height()}}},
         {key::clipBin, clipBin},
+        {key::groups, groups},
         {key::tracks, tracks},
     };
 
@@ -140,6 +219,14 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
     for (const QJsonValue& media : root.value(QLatin1String(key::clipBin)).toArray()) {
         project.clipBin.append(resolve(projectDir, media.toObject()));
     }
+    for (const QJsonValue& value : root.value(QLatin1String(key::groups)).toArray()) {
+        const QJsonObject object = value.toObject();
+        ClipBinGroup group{object.value(QLatin1String(key::name)).toString(), {}, object.value(QLatin1String(key::collapsed)).toBool()};
+        for (const QJsonValue& media : object.value(QLatin1String(key::clips)).toArray()) {
+            group.paths.append(resolve(projectDir, media.toObject()));
+        }
+        project.groups.append(group);
+    }
 
     const QJsonArray tracks = root.value(QLatin1String(key::tracks)).toArray();
     for (int index = 0; index < tracks.size(); ++index) {
@@ -162,6 +249,8 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
             clip.hasAudio = object.value(QLatin1String(key::hasAudio)).toBool();
             if (clip.kind == ClipKind::Media) {
                 clip.mediaPath = resolve(projectDir, object);
+            } else {
+                clip.callout = calloutFromJson(object.value(QLatin1String(key::callout)).toObject());
             }
             if (!project.timeline.placeClip(index, clip)) {
                 error = QStringLiteral("%1 has overlapping or invalid clips on track %2").arg(path).arg(index + 1);
@@ -169,6 +258,7 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
             }
         }
         project.timeline.setTrackLocked(index, track.value(QLatin1String(key::locked)).toBool());
+        project.timeline.setTrackEnabled(index, track.value(QLatin1String(key::enabled)).toBool(true));
     }
     return project;
 }

@@ -7,6 +7,7 @@
 #include <QPixmap>
 
 #include <cmath>
+#include <tuple>
 
 namespace clipforge {
 
@@ -217,6 +218,69 @@ void draw(QPainter& p, IconKind kind, const QColor& color) {
             p.drawPoint(QPointF(x, 10));
         }
         p.drawLine(QPointF(7, 14), QPointF(17, 14));
+        break;
+    case IconKind::Eye:
+    case IconKind::EyeOff: {
+        QPainterPath eye;
+        eye.moveTo(2, 12);
+        eye.quadTo(12, 3, 22, 12);
+        eye.quadTo(12, 21, 2, 12);
+        p.drawPath(eye);
+        p.drawEllipse(QPointF(12, 12), 3, 3);
+        if (kind == IconKind::EyeOff) {
+            p.drawLine(QPointF(4, 20), QPointF(20, 4));
+        }
+        break;
+    }
+    case IconKind::Magnet: {
+        QPainterPath magnet;
+        magnet.moveTo(6, 4);
+        magnet.lineTo(6, 13);
+        magnet.arcTo(QRectF(6, 7, 12, 12), 180, 180);
+        magnet.lineTo(18, 4);
+        p.drawPath(magnet);
+        p.drawLine(QPointF(4, 8), QPointF(8, 8));
+        p.drawLine(QPointF(16, 8), QPointF(20, 8));
+        break;
+    }
+    case IconKind::ShapeRectangle:
+        p.drawPath(rounded(3, 6, 18, 12, 2.5));
+        break;
+    case IconKind::ShapeEllipse:
+        p.drawEllipse(QRectF(3, 5, 18, 14));
+        break;
+    case IconKind::ShapeArrow:
+        p.drawLine(QPointF(4, 20), QPointF(19, 5));
+        p.drawPolyline(QPolygonF{QPointF(11, 5), QPointF(19, 5), QPointF(19, 13)});
+        break;
+    case IconKind::Highlight:
+        p.setBrush(QColor(0xff, 0xe1, 0x3a, 150));
+        p.drawRect(QRectF(3, 8, 18, 8));
+        p.setBrush(Qt::NoBrush);
+        p.drawLine(QPointF(6, 12), QPointF(18, 12));
+        break;
+    case IconKind::Spotlight: {
+        p.setBrush(QColor(color.red(), color.green(), color.blue(), 70));
+        QPainterPath shade;
+        shade.addRect(QRectF(2, 3, 20, 18));
+        QPainterPath spot;
+        spot.addEllipse(QRectF(7, 7, 10, 10));
+        p.drawPath(shade.subtracted(spot));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(QRectF(7, 7, 10, 10));
+        break;
+    }
+    case IconKind::Blur:
+        for (const auto& [x, y, r] : {std::tuple{8.0, 8.0, 3.5}, std::tuple{16.0, 9.0, 2.5}, std::tuple{10.0, 16.0, 2.5},
+                                     std::tuple{17.0, 16.0, 3.0}}) {
+            p.setBrush(QColor(color.red(), color.green(), color.blue(), 90));
+            p.drawEllipse(QPointF(x, y), r, r);
+        }
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(rounded(3, 3, 18, 18, 3));
+        break;
+    case IconKind::Folder:
+        p.drawPolygon(QPolygonF{QPointF(3, 6), QPointF(9, 6), QPointF(11, 8), QPointF(21, 8), QPointF(21, 19), QPointF(3, 19)});
         break;
     }
 }

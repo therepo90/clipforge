@@ -7,8 +7,11 @@
 #include <QAction>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QStyle>
+#include <QStyleOptionSlider>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -23,18 +26,41 @@ constexpr int kPlayIconSize = 22;
 // Index of the play/pause button among the transport buttons.
 constexpr int kPlayButton = 2;
 
+// A scrubber: a click anywhere on it jumps there (a plain slider only pages towards the click), then dragging
+// carries on from that point.
+class ScrubBar final : public QSlider {
+public:
+    using QSlider::QSlider;
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton && maximum() > minimum()) {
+            QStyleOptionSlider option;
+            initStyleOption(&option);
+            const QRect handle = style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, this);
+            if (!handle.contains(event->position().toPoint())) {
+                const int span = width() - handle.width();
+                const int x = qRound(event->position().x()) - handle.width() / 2;
+                setValue(QStyle::sliderValueFromPosition(minimum(), maximum(), x, span));
+            }
+        }
+        QSlider::mousePressEvent(event);
+    }
+};
+
 } // namespace
 
 PreviewPanel::PreviewPanel(QWidget* parent)
     : QWidget(parent), m_title(new QLabel(this)), m_info(new QLabel(this)), m_canvas(new FrameView(this)),
-      m_seekBar(new QSlider(Qt::Horizontal, this)), m_timeLabel(new QLabel(this)) {
+      m_seekBar(new ScrubBar(Qt::Horizontal, this)), m_timeLabel(new QLabel(this)) {
     m_title->setObjectName(QStringLiteral("previewTitle"));
     m_info->setObjectName(QStringLiteral("previewInfo"));
     m_timeLabel->setObjectName(QStringLiteral("timeDisplay"));
     m_timeLabel->setToolTip(tr("Playhead position / duration (hours:minutes:seconds;frames)"));
     m_seekBar->setRange(0, 0);
     m_seekBar->setFocusPolicy(Qt::NoFocus);
-    m_seekBar->setToolTip(tr("Scrubber: drag to move through the video"));
+    m_seekBar->setObjectName(QStringLiteral("scrubber"));
+    m_seekBar->setToolTip(tr("Scrubber: click or drag to move through the video"));
 
     auto* header = new QWidget(this);
     header->setObjectName(QStringLiteral("previewHeader"));

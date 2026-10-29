@@ -1,5 +1,7 @@
 #include "core/ProjectFile.h"
 
+#include "core/Callouts.h"
+
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
@@ -27,12 +29,17 @@ ProjectData sampleProject(const QString& mediaPath) {
     Clip callout;
     callout.kind = ClipKind::Callout;
     callout.text = QStringLiteral("Hello");
+    callout.callout = Callouts::defaults(CalloutShape::Ellipse);
+    callout.callout.rect = {0.1, 0.2, 0.3, 0.4};
+    callout.callout.fillColor = QColor(10, 20, 30, 40);
     callout.name = callout.text;
     callout.durationUs = 5 * kSecond;
     callout.hasVideo = false;
     project.timeline.insertClip(1, callout);
     project.timeline.setTrackLocked(1, true);
+    project.timeline.setTrackEnabled(0, false);
     project.clipBin = {mediaPath};
+    project.groups = {ClipBinGroup{QStringLiteral("Interviews"), {mediaPath}, true}};
     return project;
 }
 
@@ -62,7 +69,16 @@ private slots:
         QCOMPARE(QDir::cleanPath(video.mediaPath), QDir::cleanPath(media));
         QCOMPARE(loaded->timeline.track(1).clips.at(0).kind, ClipKind::Callout);
         QCOMPARE(loaded->timeline.track(1).clips.at(0).text, QStringLiteral("Hello"));
+        const CalloutStyle& style = loaded->timeline.track(1).clips.at(0).callout;
+        QCOMPARE(style.shape, CalloutShape::Ellipse);
+        QCOMPARE(style.rect, QRectF(0.1, 0.2, 0.3, 0.4));
+        QCOMPARE(style.fillColor, QColor(10, 20, 30, 40));
+        QVERIFY(!loaded->timeline.track(0).enabled);
         QCOMPARE(loaded->clipBin.size(), 1);
+        QCOMPARE(loaded->groups.size(), 1);
+        QCOMPARE(loaded->groups.at(0).name, QStringLiteral("Interviews"));
+        QVERIFY(loaded->groups.at(0).collapsed);
+        QCOMPARE(QDir::cleanPath(loaded->groups.at(0).paths.at(0)), QDir::cleanPath(media));
     }
 
     void findsMediaNextToAMovedProject() {

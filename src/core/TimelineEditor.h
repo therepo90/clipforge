@@ -43,9 +43,15 @@ public:
     ClipId addMediaAtPlayhead(const MediaInfo& media);
     // A text callout at the playhead (Callouts tab, key C), on the lowest track above Track 1 where it fits.
     ClipId addCallout(const QString& text);
+    // A callout of any tool with its look; text is ignored by the effects without text.
+    ClipId addCallout(const CalloutStyle& style, const QString& text);
     void setCalloutText(ClipId id, const QString& text);
+    // Changes a callout's look or place; one undo step.
+    void setCalloutStyle(ClipId id, const CalloutStyle& style);
     void addTrack();
     void setTrackLocked(int track, bool locked);
+    // A disabled track stays on the timeline but takes no part in the preview, the sound or Produce.
+    void setTrackEnabled(int track, bool enabled);
 
     // Selection.
     void selectClip(ClipId id, SelectMode mode);

@@ -39,6 +39,16 @@ enum class IconKind {
     Film,
     Speaker,
     Text,
+    Eye,
+    EyeOff,
+    Magnet,
+    ShapeRectangle,
+    ShapeEllipse,
+    ShapeArrow,
+    Highlight,
+    Spotlight,
+    Blur,
+    Folder,
 };
 
 // The editor's icons, drawn as vector line art so they stay sharp at any scale and need no image files.

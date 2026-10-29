@@ -1,5 +1,7 @@
 #include "core/TimelineEditor.h"
 
+#include "core/Callouts.h"
+
 #include <QSignalSpy>
 #include <QTest>
 
@@ -282,6 +284,43 @@ private slots:
 
         editor.undo();
         QCOMPARE(editor.timeline().clip(id)->text, QStringLiteral("Hello"));
+    }
+
+    void leavesADisabledTrackOutOfTheScene() {
+        TimelineEditor editor;
+        editor.addMedia(video(10 * kSecond), 0, 0);
+        const ClipId upper = editor.addMedia(video(10 * kSecond), 1, 0);
+        editor.addCallout(QStringLiteral("Hi"));
+
+        editor.setTrackEnabled(1, false);
+
+        QVERIFY(editor.timeline().videoClipAt(kSecond)->clip.id != upper);
+        QCOMPARE(editor.timeline().calloutsAt(kSecond).size(), 1);
+        editor.setTrackEnabled(2, false);
+        QCOMPARE(editor.timeline().calloutsAt(kSecond).size(), 0);
+    }
+
+    void changesACalloutsLookInOneUndoStep() {
+        TimelineEditor editor;
+        const ClipId id = editor.addCallout(Callouts::defaults(CalloutShape::Rectangle), QStringLiteral("Box"));
+        CalloutStyle moved = editor.timeline().clip(id)->callout;
+        moved.rect.moveTo(0.05, 0.05);
+        moved.fillColor = Qt::red;
+
+        editor.setCalloutStyle(id, moved);
+        QCOMPARE(editor.timeline().clip(id)->callout.rect.topLeft(), QPointF(0.05, 0.05));
+
+        editor.undo();
+        QCOMPARE(editor.timeline().clip(id)->callout.rect, Callouts::defaults(CalloutShape::Rectangle).rect);
+    }
+
+    void namesEffectsByTheirTool() {
+        TimelineEditor editor;
+
+        const ClipId id = editor.addCallout(Callouts::defaults(CalloutShape::Blur), QStringLiteral("ignored"));
+
+        QCOMPARE(editor.timeline().clip(id)->name, QStringLiteral("Blur"));
+        QVERIFY(editor.timeline().clip(id)->text.isEmpty());
     }
 
     void announcesChanges() {
