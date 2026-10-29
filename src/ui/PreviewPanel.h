@@ -13,7 +13,8 @@ namespace clipforge {
 
 class FrameView;
 
-// Canvas with the scrubber, the transport buttons and the time display under it.
+// The preview: a header with what is shown (the timeline or a Clip Bin clip) and the canvas size, the canvas,
+// the scrubber, the transport buttons and the time display.
 class PreviewPanel final : public QWidget {
     Q_OBJECT
 
@@ -26,6 +27,7 @@ public:
                              QAction* nextClip);
     void setPosition(std::int64_t positionUs);
     void setDuration(std::int64_t durationUs);
+    void setTitle(const QString& title, const QString& info);
 
 signals:
     void seekRequested(std::int64_t positionUs);
@@ -33,6 +35,8 @@ signals:
 private:
     void updateTimeLabel();
 
+    QLabel* m_title = nullptr;
+    QLabel* m_info = nullptr;
     FrameView* m_canvas = nullptr;
     QSlider* m_seekBar = nullptr;
     QLabel* m_timeLabel = nullptr;

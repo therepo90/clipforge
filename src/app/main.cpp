@@ -1,3 +1,4 @@
+#include "ui/Icons.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -17,6 +18,7 @@ int main(int argc, char* argv[]) {
     av_log_set_level(AV_LOG_ERROR);
 
     clipforge::Theme::apply(application);
+    QApplication::setWindowIcon(clipforge::Icons::appIcon());
 
     QCommandLineParser arguments;
     arguments.setApplicationDescription(QStringLiteral("Screen recording and video editing."));

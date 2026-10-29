@@ -18,35 +18,69 @@ namespace {
 
 // The seek bar works in milliseconds: QSlider is int-based and microseconds overflow it after ~35 minutes.
 constexpr std::int64_t kMicrosecondsPerSliderStep = 1000;
+constexpr int kTransportIconSize = 18;
+constexpr int kPlayIconSize = 22;
+// Index of the play/pause button among the transport buttons.
+constexpr int kPlayButton = 2;
 
 } // namespace
 
 PreviewPanel::PreviewPanel(QWidget* parent)
-    : QWidget(parent), m_canvas(new FrameView(this)), m_seekBar(new QSlider(Qt::Horizontal, this)),
-      m_timeLabel(new QLabel(this)) {
+    : QWidget(parent), m_title(new QLabel(this)), m_info(new QLabel(this)), m_canvas(new FrameView(this)),
+      m_seekBar(new QSlider(Qt::Horizontal, this)), m_timeLabel(new QLabel(this)) {
+    m_title->setObjectName(QStringLiteral("previewTitle"));
+    m_info->setObjectName(QStringLiteral("previewInfo"));
+    m_timeLabel->setObjectName(QStringLiteral("timeDisplay"));
+    m_timeLabel->setToolTip(tr("Playhead position / duration (hours:minutes:seconds;frames)"));
     m_seekBar->setRange(0, 0);
     m_seekBar->setFocusPolicy(Qt::NoFocus);
+    m_seekBar->setToolTip(tr("Scrubber: drag to move through the video"));
 
-    auto* controls = new QHBoxLayout;
-    controls->setContentsMargins(6, 0, 6, 4);
+    auto* header = new QWidget(this);
+    header->setObjectName(QStringLiteral("previewHeader"));
+    header->setAttribute(Qt::WA_StyledBackground);
+    auto* headerLayout = new QHBoxLayout(header);
+    headerLayout->setContentsMargins(12, 6, 12, 6);
+    headerLayout->addWidget(m_title);
+    headerLayout->addStretch();
+    headerLayout->addWidget(m_info);
+
+    auto* transport = new QWidget(this);
+    transport->setObjectName(QStringLiteral("transport"));
+    transport->setAttribute(Qt::WA_StyledBackground);
+    auto* controls = new QHBoxLayout(transport);
+    controls->setContentsMargins(12, 4, 12, 6);
+    controls->setSpacing(6);
     controls->addStretch();
     for (int index = 0; index < 5; ++index) {
-        auto* button = new QToolButton(this);
-        button->setAutoRaise(true);
+        auto* button = new QToolButton(transport);
+        const bool play = index == kPlayButton;
+        button->setObjectName(play ? QStringLiteral("playButton") : QStringLiteral("transportButton"));
         button->setFocusPolicy(Qt::NoFocus);
         button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        const int size = play ? kPlayIconSize : kTransportIconSize;
+        button->setIconSize(QSize(size, size));
+        button->setFixedSize(play ? QSize(40, 40) : QSize(30, 30));
         m_transportButtons.append(button);
         controls->addWidget(button);
     }
     controls->addStretch();
     controls->addWidget(m_timeLabel);
 
+    auto* seekRow = new QWidget(this);
+    seekRow->setObjectName(QStringLiteral("transport"));
+    seekRow->setAttribute(Qt::WA_StyledBackground);
+    auto* seekLayout = new QHBoxLayout(seekRow);
+    seekLayout->setContentsMargins(12, 8, 12, 0);
+    seekLayout->addWidget(m_seekBar);
+
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(2);
+    layout->setSpacing(0);
+    layout->addWidget(header);
     layout->addWidget(m_canvas, 1);
-    layout->addWidget(m_seekBar);
-    layout->addLayout(controls);
+    layout->addWidget(seekRow);
+    layout->addWidget(transport);
 
     connect(m_seekBar, &QSlider::valueChanged, this,
             [this](int value) { emit seekRequested(value * kMicrosecondsPerSliderStep); });
@@ -74,6 +108,11 @@ void PreviewPanel::setDuration(std::int64_t durationUs) {
     const QSignalBlocker blocker(m_seekBar);
     m_seekBar->setRange(0, static_cast<int>(durationUs / kMicrosecondsPerSliderStep));
     updateTimeLabel();
+}
+
+void PreviewPanel::setTitle(const QString& title, const QString& info) {
+    m_title->setText(title);
+    m_info->setText(info);
 }
 
 void PreviewPanel::updateTimeLabel() {

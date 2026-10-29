@@ -24,10 +24,18 @@ public:
     explicit TimelineEditor(QObject* parent = nullptr);
 
     const Timeline& timeline() const { return m_timeline; }
+    // Grows with every change to the timeline (not to the selection or playhead); a saved project remembers it
+    // to know whether there are unsaved changes.
+    quint64 revision() const { return m_revision; }
+    // Replaces the edit (New, Open): history, selection and playhead start over.
+    void loadTimeline(const Timeline& timeline);
     const QSet<ClipId>& selection() const { return m_selection; }
     std::int64_t playheadUs() const { return m_playheadUs; }
     // The playhead selection between the green (in) and red (out) handles; empty when they meet.
     TimeRange range() const { return {m_inUs, m_outUs}; }
+
+    // The clip a media file becomes on the timeline (whole file; stills get the default still length).
+    static Clip clipFor(const MediaInfo& media);
 
     // Media. track == trackCount() adds a track on top; if the clip does not fit there, it goes on a new top
     // track. Returns the new clip's id.
@@ -91,6 +99,7 @@ private:
     EditHistory m_history;
     QSet<ClipId> m_selection;
     QVector<ClipboardItem> m_clipboard;
+    quint64 m_revision = 0;
     std::int64_t m_playheadUs = 0;
     std::int64_t m_inUs = 0;
     std::int64_t m_outUs = 0;

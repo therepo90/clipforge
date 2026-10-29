@@ -12,6 +12,7 @@ class QToolButton;
 
 namespace clipforge {
 
+class ThumbnailCache;
 class TimelineEditor;
 class WaveformCache;
 
@@ -29,6 +30,8 @@ public:
 
     // Waveforms drawn on clips with audio; repaints as they become ready.
     void setWaveforms(const WaveformCache* waveforms);
+    // Filmstrip frames drawn on video clips; repaints as they become ready.
+    void setThumbnails(const ThumbnailCache* thumbnails);
     void setPixelsPerSecond(double pixelsPerSecond);
     double pixelsPerSecond() const { return m_pixelsPerSecond; }
     void setScrollX(int scrollX);
@@ -50,11 +53,14 @@ signals:
     void contentWidthChanged();
     // The user moved the playhead by hand (playback should stop).
     void userSeeked();
-    void mediaDropped(int mediaIndex, int track, std::int64_t startUs);
+    // A Clip Bin clip (by path) or files from the file manager dropped on a track (trackCount() = new track).
+    void mediaDropped(const QString& path, int track, std::int64_t startUs);
+    void filesDropped(const QStringList& paths, int track, std::int64_t startUs);
     void zoomRequested(int steps);
     void scrollRequested(int pixels);
 
 protected:
+    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
@@ -72,8 +78,11 @@ private:
     void onEditorChanged();
     void paintRuler(QPainter& painter) const;
     void paintTracks(QPainter& painter) const;
+    void paintTrackHeader(QPainter& painter, int index) const;
     void paintClip(QPainter& painter, const Clip& clip, int track, std::int64_t startUs, std::int64_t durationUs,
                    bool ghost) const;
+    void paintThumbnails(QPainter& painter, const Clip& clip, const QRectF& area) const;
+    QString toolTipAt(QPointF position) const;
     void paintWaveform(QPainter& painter, const Clip& clip, const QRectF& area) const;
     void paintPlayhead(QPainter& painter) const;
     void paintDropGhost(QPainter& painter) const;
@@ -104,6 +113,7 @@ private:
 
     TimelineEditor& m_editor;
     const WaveformCache* m_waveforms = nullptr;
+    const ThumbnailCache* m_thumbnails = nullptr;
     QToolButton* m_addTrackButton = nullptr;
     double m_pixelsPerSecond = 12.0;
     int m_scrollX = 0;

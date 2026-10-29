@@ -11,15 +11,29 @@ namespace clipforge {
 
 TimelineEditor::TimelineEditor(QObject* parent) : QObject(parent) {}
 
-ClipId TimelineEditor::addMedia(const MediaInfo& media, int track, std::int64_t startUs) {
+void TimelineEditor::loadTimeline(const Timeline& timeline) {
+    m_timeline = timeline;
+    m_history.clear();
+    m_selection.clear();
+    m_playheadUs = m_inUs = m_outUs = 0;
+    ++m_revision;
+    emit changed();
+}
+
+Clip TimelineEditor::clipFor(const MediaInfo& media) {
     Clip clip;
     clip.mediaPath = media.path;
     clip.name = QFileInfo(media.path).completeBaseName();
-    clip.startUs = std::max<std::int64_t>(startUs, 0);
     clip.durationUs = media.durationUs > 0 ? media.durationUs : Timeline::kDefaultStillDurationUs;
     clip.mediaDurationUs = media.durationUs;
     clip.hasVideo = media.video.has_value();
     clip.hasAudio = media.audio.has_value();
+    return clip;
+}
+
+ClipId TimelineEditor::addMedia(const MediaInfo& media, int track, std::int64_t startUs) {
+    Clip clip = clipFor(media);
+    clip.startUs = std::max<std::int64_t>(startUs, 0);
 
     Timeline next = m_timeline;
     if (next.canvasSize().isEmpty() && media.video && media.video->width > 0 && media.video->height > 0) {
@@ -88,6 +102,7 @@ void TimelineEditor::addTrack() {
 void TimelineEditor::setTrackLocked(int track, bool locked) {
     // Locking is a view setting in the reference editor, not an edit, so it bypasses undo.
     m_timeline.setTrackLocked(track, locked);
+    ++m_revision;
     pruneSelection();
     emit changed();
 }
@@ -409,6 +424,7 @@ bool TimelineEditor::trimClip(ClipId id, ClipEdge edge, std::int64_t positionUs,
 void TimelineEditor::undo() {
     if (auto previous = m_history.undo(m_timeline)) {
         m_timeline = std::move(*previous);
+        ++m_revision;
         pruneSelection();
         emit changed();
     }
@@ -417,6 +433,7 @@ void TimelineEditor::undo() {
 void TimelineEditor::redo() {
     if (auto following = m_history.redo(m_timeline)) {
         m_timeline = std::move(*following);
+        ++m_revision;
         pruneSelection();
         emit changed();
     }
@@ -425,6 +442,7 @@ void TimelineEditor::redo() {
 void TimelineEditor::commit(const Timeline& next) {
     m_history.record(m_timeline);
     m_timeline = next;
+    ++m_revision;
     pruneSelection();
     emit changed();
 }

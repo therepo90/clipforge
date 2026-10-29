@@ -58,6 +58,12 @@ struct Waveform {
     QVector<float> peaks;
 };
 
+// Small frames of a video at a regular interval, for the filmstrip on timeline clips and the Clip Bin.
+struct Thumbnails {
+    std::int64_t intervalUs = 0;
+    QVector<QImage> frames;
+};
+
 struct ExportSettings {
     QString path;
     // Even width and height (the H.264 encoders need them).

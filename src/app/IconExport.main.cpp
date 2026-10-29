@@ -1,0 +1,68 @@
+// Writes the application icon (drawn in code by Icons::appIcon) to an .ico file, for the Windows resource that
+// gives clipforge.exe its icon in Explorer. Run after changing the icon:
+//   clipforge-icon-export <path/to/clipforge.ico>
+
+#include "ui/Icons.h"
+
+#include <QBuffer>
+#include <QCoreApplication>
+#include <QFile>
+#include <QGuiApplication>
+#include <QtEndian>
+
+#include <cstdio>
+
+namespace {
+
+// An .ico holds several PNG images behind a small directory; Qt's ICO writer stores only one size.
+QByteArray icoWithSizes(const QList<int>& sizes) {
+    QList<QByteArray> images;
+    for (const int size : sizes) {
+        QByteArray png;
+        QBuffer buffer(&png);
+        buffer.open(QIODevice::WriteOnly);
+        clipforge::Icons::appIconImage(size).save(&buffer, "PNG");
+        images.append(png);
+    }
+    QByteArray ico;
+    const auto put16 = [&ico](quint16 value) { ico.append(reinterpret_cast<const char*>(&value), 2); };
+    const auto put32 = [&ico](quint32 value) { ico.append(reinterpret_cast<const char*>(&value), 4); };
+    put16(qToLittleEndian<quint16>(0));
+    put16(qToLittleEndian<quint16>(1));
+    put16(qToLittleEndian<quint16>(static_cast<quint16>(images.size())));
+    quint32 offset = 6 + 16 * static_cast<quint32>(images.size());
+    for (int i = 0; i < images.size(); ++i) {
+        const int size = sizes.at(i);
+        // 0 means 256 in the directory's one-byte size fields.
+        ico.append(static_cast<char>(size >= 256 ? 0 : size));
+        ico.append(static_cast<char>(size >= 256 ? 0 : size));
+        ico.append('\0');
+        ico.append('\0');
+        put16(qToLittleEndian<quint16>(1));
+        put16(qToLittleEndian<quint16>(32));
+        put32(qToLittleEndian<quint32>(static_cast<quint32>(images.at(i).size())));
+        put32(qToLittleEndian<quint32>(offset));
+        offset += static_cast<quint32>(images.at(i).size());
+    }
+    for (const QByteArray& image : images) {
+        ico.append(image);
+    }
+    return ico;
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    QGuiApplication application(argc, argv);
+    const QStringList arguments = QCoreApplication::arguments();
+    if (arguments.size() != 2) {
+        std::fprintf(stderr, "usage: clipforge-icon-export <output.ico>\n");
+        return 2;
+    }
+    QFile file(arguments.at(1));
+    if (!file.open(QIODevice::WriteOnly) || file.write(icoWithSizes({16, 24, 32, 48, 64, 128, 256})) < 0) {
+        std::fprintf(stderr, "cannot write %s\n", qPrintable(arguments.at(1)));
+        return 1;
+    }
+    return 0;
+}

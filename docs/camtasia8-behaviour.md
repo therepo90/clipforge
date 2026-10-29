@@ -11,9 +11,9 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 
 | Action | Keys | Status |
 |---|---|---|
-| New project | Ctrl+N | ✘ |
-| Open project | Ctrl+O | ✘ |
-| Save project | Ctrl+S | ✘ |
+| New project | Ctrl+N | ✔ |
+| Open project | Ctrl+O | ✔ (*.cfproj) |
+| Save project | Ctrl+S | ✔ (+ Save project as) |
 | Import media | Ctrl+I | ✔ |
 | Export audio as | Ctrl+D | ✘ |
 | Export frame as | Ctrl+F | ✘ |
@@ -86,10 +86,13 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Drag green / red handle | Playhead selection (in / out point) | ✔ |
 | Shift+drag playhead | Ripple move at playhead | ✘ |
 | Drag from Clip Bin | Adds the clip where it is dropped; above the top track creates a track | ✔ |
+| Drop files from the file manager | Into the Clip Bin (anywhere in the window) or straight onto a track | ✔ |
+| Double-click a Clip Bin clip | Previews it on its own; Space plays it | ✔ |
+| Right-click in the Clip Bin | Add to timeline at playhead, Preview, Remove, Import media, Remove unused clips | ✔ |
 | Right-click Clip Bin item › Add to timeline at playhead | | ✔ |
 | Lock icon on a track | Locked tracks ignore edits | ✔ |
 
 ## Not covered yet
 
-Audio while scrubbing, volume and the Audio tab, thumbnails on clips, saving projects, recording, the editing
-dimensions dialog shown on the first drop (the first video sets the canvas instead), callout shapes and styles, previewing Clip Bin items, every task tab other than Clip Bin.
+Audio while scrubbing, volume and the Audio tab, thumbnails on clips, recording, the editing
+dimensions dialog shown on the first drop (the first video sets the canvas instead), callout shapes and styles, every task tab other than Clip Bin.

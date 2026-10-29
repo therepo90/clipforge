@@ -3,15 +3,21 @@
 #include "core/Snapping.h"
 #include "core/Timecode.h"
 #include "core/TimelineEditor.h"
+#include "media/ThumbnailCache.h"
 #include "media/WaveformCache.h"
+#include "ui/Icons.h"
+#include "ui/Theme.h"
 
 #include <QDataStream>
+#include <QFileInfo>
 #include <QFontMetrics>
+#include <QHelpEvent>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolButton>
+#include <QToolTip>
 
 #include <algorithm>
 #include <array>
@@ -23,45 +29,79 @@ namespace clipforge {
 
 namespace {
 
-constexpr int kHeaderWidth = 115;
-constexpr int kRulerHeight = 34;
-constexpr int kAddTrackRowHeight = 36;
-constexpr int kTrackHeight = 56;
-constexpr int kClipInset = 4;
+constexpr int kHeaderWidth = 130;
+// Time 0 sits this far right of the headers, so the playhead and its green handle are whole at the start.
+constexpr int kContentPadding = 16;
+constexpr int kRulerHeight = 40;
+constexpr int kAddTrackRowHeight = 34;
+constexpr int kTrackHeight = 72;
+constexpr int kClipInset = 5;
+constexpr int kClipTitleHeight = 17;
+constexpr double kClipRadius = 5.0;
 constexpr int kEdgeGrabPx = 6;
 constexpr int kSnapPx = 8;
 constexpr int kDragThresholdPx = 3;
-constexpr int kMinLabelSpacingPx = 100;
+constexpr int kMinLabelSpacingPx = 110;
 constexpr int kMinorTicksPerMajor = 5;
+// Share of a video clip's body given to its sound.
+constexpr double kAudioStripShare = 0.38;
 // Space after the last clip, and the least the ruler shows on an empty project.
 constexpr std::int64_t kTrailingSpaceUs = 30 * Timecode::kMicrosecondsPerSecond;
 constexpr std::int64_t kMinVisibleUs = 180 * Timecode::kMicrosecondsPerSecond;
 // Ruler label steps in seconds; the smallest one that keeps labels kMinLabelSpacingPx apart wins.
 constexpr std::array kMajorTickSeconds{1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600};
 
-const QColor kRulerColor(0x2b, 0x2b, 0x2d);
-const QColor kTrackColor(0x1e, 0x1e, 0x20);
-const QColor kHeaderColor(0x2b, 0x2b, 0x2d);
-const QColor kLockedTrackColor(0x26, 0x26, 0x28);
-const QColor kLineColor(0x45, 0x45, 0x48);
-const QColor kTextColor(0xc8, 0xc8, 0xcc);
-const QColor kVideoClipColor(0x4a, 0x7f, 0xb5);
-const QColor kAudioClipColor(0x4f, 0x9a, 0x5a);
-const QColor kCalloutClipColor(0x9a, 0x6a, 0xc8);
-const QColor kSelectedBorderColor(0xff, 0xd2, 0x4a);
-const QColor kRangeColor(0x5b, 0x9b, 0xd5, 0x40);
-const QColor kPlayheadColor(0xd0, 0xd0, 0xd4);
-const QColor kInColor(0x4c, 0xc2, 0x5a);
-const QColor kOutColor(0xe0, 0x3a, 0x3a);
-const QColor kInvalidColor(0xe0, 0x3a, 0x3a);
-const QColor kWaveformColor(0xa8, 0xe6, 0xa0);
+// Playhead geometry in the ruler.
+constexpr double kHeadWidth = 14.0;
+constexpr double kHeadTop = 4.0;
+constexpr double kHeadBody = 15.0;
+constexpr double kHeadPoint = 7.0;
+constexpr double kHandleWidth = 9.0;
+constexpr double kHandleHeight = 15.0;
+
+const QColor kRowA(0x1c, 0x1d, 0x21);
+const QColor kRowB(0x20, 0x21, 0x25);
+
+QColor clipColor(const Clip& clip) {
+    if (clip.kind == ClipKind::Callout) {
+        return Colors::calloutClip;
+    }
+    return clip.hasVideo ? Colors::videoClip : Colors::audioClip;
+}
+
+IconKind clipIcon(const Clip& clip) {
+    if (clip.kind == ClipKind::Callout) {
+        return IconKind::Text;
+    }
+    return clip.hasVideo ? IconKind::Film : IconKind::Speaker;
+}
+
+std::pair<QString, qint64> readPayload(const QMimeData* mime) {
+    QByteArray payload = mime->data(QString::fromLatin1(TimelineView::kMediaMimeType));
+    QDataStream stream(&payload, QIODevice::ReadOnly);
+    QString path;
+    qint64 duration = 0;
+    stream >> path >> duration;
+    return {path, duration};
+}
+
+QStringList localFiles(const QMimeData* mime) {
+    QStringList files;
+    for (const QUrl& url : mime->urls()) {
+        if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
+            files.append(url.toLocalFile());
+        }
+    }
+    return files;
+}
 
 } // namespace
 
 TimelineView::TimelineView(TimelineEditor& editor, QWidget* parent)
     : QWidget(parent), m_editor(editor), m_addTrackButton(new QToolButton(this)) {
+    m_addTrackButton->setObjectName(QStringLiteral("addTrackButton"));
     m_addTrackButton->setText(QStringLiteral("+"));
-    m_addTrackButton->setToolTip(tr("Add track"));
+    m_addTrackButton->setToolTip(tr("Add a track on top"));
     m_addTrackButton->setFocusPolicy(Qt::NoFocus);
     connect(m_addTrackButton, &QToolButton::clicked, &m_editor, &TimelineEditor::addTrack);
     connect(&m_editor, &TimelineEditor::changed, this, &TimelineView::onEditorChanged);
@@ -78,6 +118,12 @@ void TimelineView::setWaveforms(const WaveformCache* waveforms) {
     update();
 }
 
+void TimelineView::setThumbnails(const ThumbnailCache* thumbnails) {
+    m_thumbnails = thumbnails;
+    connect(thumbnails, &ThumbnailCache::ready, this, qOverload<>(&QWidget::update));
+    update();
+}
+
 void TimelineView::setPixelsPerSecond(double pixelsPerSecond) {
     m_pixelsPerSecond = pixelsPerSecond;
     emit contentWidthChanged();
@@ -91,7 +137,7 @@ void TimelineView::setScrollX(int scrollX) {
 
 int TimelineView::contentWidth() const {
     const std::int64_t shownUs = std::max(m_editor.timeline().durationUs() + kTrailingSpaceUs, kMinVisibleUs);
-    return contentX(shownUs);
+    return contentX(shownUs) + kContentPadding;
 }
 
 int TimelineView::visibleContentWidth() const { return std::max(width() - kHeaderWidth, 0); }
@@ -105,7 +151,7 @@ QPoint TimelineView::trackPoint(std::int64_t positionUs, int track) const {
     return {qRound(xFor(positionUs)), trackTop(track) + kTrackHeight / 2};
 }
 
-QPoint TimelineView::rulerPoint(std::int64_t positionUs) const { return {qRound(xFor(positionUs)), kRulerHeight / 3}; }
+QPoint TimelineView::rulerPoint(std::int64_t positionUs) const { return {qRound(xFor(positionUs)), kRulerHeight - 6}; }
 
 QSize TimelineView::sizeHint() const { return {800, requiredHeight()}; }
 
@@ -119,9 +165,58 @@ void TimelineView::onEditorChanged() {
     update();
 }
 
+bool TimelineView::event(QEvent* event) {
+    if (event->type() == QEvent::ToolTip) {
+        auto* help = static_cast<QHelpEvent*>(event);
+        const QString text = toolTipAt(help->pos());
+        if (text.isEmpty()) {
+            QToolTip::hideText();
+            event->ignore();
+        } else {
+            QToolTip::showText(help->globalPos(), text, this);
+        }
+        return true;
+    }
+    return QWidget::event(event);
+}
+
+QString TimelineView::toolTipAt(QPointF position) const {
+    if (inHandleRect().contains(position)) {
+        return tr("<b>In point</b> (green): drag to start a playhead selection<br>Shift+Left moves it left");
+    }
+    if (outHandleRect().contains(position)) {
+        return tr("<b>Out point</b> (red): drag to end a playhead selection<br>Shift+Right moves it right");
+    }
+    if (position.y() < kRulerHeight) {
+        return position.x() >= kHeaderWidth ? tr("Click or drag to move the playhead") : QString();
+    }
+    const int track = trackAtY(position.y());
+    if (position.x() < kHeaderWidth) {
+        if (track >= 0 && track < m_editor.timeline().trackCount() && lockRect(track).contains(position.toPoint())) {
+            return m_editor.timeline().track(track).locked ? tr("Unlock track") : tr("Lock track: edits leave it alone");
+        }
+        return {};
+    }
+    int clipTrack = -1;
+    const ClipId id = clipAt(position, &clipTrack);
+    if (id == 0) {
+        return {};
+    }
+    const Clip* clip = m_editor.timeline().clip(id);
+    constexpr int fps = TimelineEditor::kFramesPerSecond;
+    QString kind = clip->kind == ClipKind::Callout ? tr("Callout") : clip->hasVideo ? tr("Video") : tr("Audio");
+    if (edgeAt(position, id)) {
+        return tr("Drag to trim · Shift: ripple trim");
+    }
+    return tr("<b>%1</b> (%2)<br>%3 – %4, length %5<br><span style='color:#a3a8b0'>Drag to move · Ctrl: no snapping · "
+              "Shift: ripple move</span>")
+        .arg(clip->name.toHtmlEscaped(), kind, Timecode::format(clip->startUs, fps), Timecode::format(clip->endUs(), fps),
+             Timecode::format(clip->durationUs, fps));
+}
+
 void TimelineView::paintEvent(QPaintEvent*) {
     QPainter painter(this);
-    painter.fillRect(rect(), kTrackColor);
+    painter.fillRect(rect(), Colors::deep);
     paintTracks(painter);
     paintDropGhost(painter);
     paintRuler(painter);
@@ -129,9 +224,20 @@ void TimelineView::paintEvent(QPaintEvent*) {
 }
 
 void TimelineView::paintRuler(QPainter& painter) const {
-    painter.fillRect(0, 0, width(), kRulerHeight, kRulerColor);
-    painter.setPen(kLineColor);
+    QLinearGradient background(0, 0, 0, kRulerHeight);
+    background.setColorAt(0, Colors::raised);
+    background.setColorAt(1, Colors::window);
+    painter.fillRect(0, 0, width(), kRulerHeight, background);
+    painter.setPen(Colors::shadow);
     painter.drawLine(0, kRulerHeight - 1, width(), kRulerHeight - 1);
+
+    // The playhead selection shows as a band on the ruler too.
+    const TimeRange range = m_editor.range();
+    if (!range.isEmpty()) {
+        QColor band = Colors::accent;
+        band.setAlpha(70);
+        painter.fillRect(QRectF(xFor(range.startUs), 0, xFor(range.endUs) - xFor(range.startUs), kRulerHeight - 1), band);
+    }
 
     const auto step = std::find_if(kMajorTickSeconds.begin(), kMajorTickSeconds.end(),
                                    [this](int seconds) { return seconds * m_pixelsPerSecond >= kMinLabelSpacingPx; });
@@ -145,20 +251,29 @@ void TimelineView::paintRuler(QPainter& painter) const {
     painter.save();
     painter.setClipRect(kHeaderWidth, 0, width() - kHeaderWidth, kRulerHeight);
     QFont font = painter.font();
-    font.setPointSizeF(font.pointSizeF() * 0.85);
+    font.setPixelSize(10);
     painter.setFont(font);
     for (std::int64_t tick = firstUs; tick <= lastUs; tick += minorUs) {
         const int x = qRound(xFor(tick));
         const bool major = tick % majorUs == 0;
-        painter.setPen(major ? kTextColor : kLineColor);
-        painter.drawLine(x, major ? kRulerHeight - 12 : kRulerHeight - 6, x, kRulerHeight - 1);
+        painter.setPen(major ? Colors::textMuted : Colors::textDim);
+        painter.drawLine(x, major ? kRulerHeight - 11 : kRulerHeight - 5, x, kRulerHeight - 2);
         if (major) {
-            painter.drawText(x + 3, kRulerHeight - 16,
-                             Timecode::format(tick, TimelineEditor::kFramesPerSecond));
+            painter.setPen(Colors::textMuted);
+            painter.drawText(x + 4, kRulerHeight - 14, Timecode::format(tick, TimelineEditor::kFramesPerSecond));
         }
     }
     painter.restore();
-    painter.fillRect(0, 0, kHeaderWidth, kRulerHeight, kHeaderColor);
+
+    painter.fillRect(0, 0, kHeaderWidth, kRulerHeight, background);
+    painter.setPen(Colors::textDim);
+    QFont label = painter.font();
+    label.setPixelSize(10);
+    label.setBold(true);
+    painter.setFont(label);
+    painter.drawText(QRect(14, 0, kHeaderWidth - 14, kRulerHeight), Qt::AlignVCenter | Qt::AlignLeft, tr("TIMELINE"));
+    painter.setPen(Colors::shadow);
+    painter.drawLine(kHeaderWidth - 1, 0, kHeaderWidth - 1, kRulerHeight);
 }
 
 void TimelineView::paintTracks(QPainter& painter) const {
@@ -168,10 +283,18 @@ void TimelineView::paintTracks(QPainter& painter) const {
     for (int index = 0; index < timeline.trackCount(); ++index) {
         const Track& track = timeline.track(index);
         const int top = trackTop(index);
+        painter.fillRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight, index % 2 == 0 ? kRowA : kRowB);
         if (track.locked) {
-            painter.fillRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight, kLockedTrackColor);
+            // Hatching shows the track is out of reach of edits.
+            painter.save();
+            painter.setClipRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight);
+            painter.setPen(QPen(QColor(255, 255, 255, 14), 6));
+            for (int x = kHeaderWidth - kTrackHeight; x < width(); x += 18) {
+                painter.drawLine(x, top + kTrackHeight, x + kTrackHeight, top);
+            }
+            painter.restore();
         }
-        painter.setPen(kLineColor);
+        painter.setPen(Colors::shadow);
         painter.drawLine(0, top, width(), top);
 
         painter.save();
@@ -181,37 +304,26 @@ void TimelineView::paintTracks(QPainter& painter) const {
         }
         painter.restore();
 
-        painter.fillRect(0, top, kHeaderWidth, kTrackHeight, kHeaderColor);
-        painter.setPen(kTextColor);
-        painter.drawText(QRect(12, top, kHeaderWidth - 40, kTrackHeight), Qt::AlignVCenter | Qt::AlignLeft,
-                         tr("Track %1").arg(index + 1));
-
-        // Padlock: closed when locked.
-        const QRect lock = lockRect(index);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(track.locked ? kSelectedBorderColor : kTextColor, 1.5));
-        painter.setBrush(Qt::NoBrush);
-        const QRectF body(lock.left() + 2, lock.top() + 7, lock.width() - 4, lock.height() - 7);
-        painter.drawRoundedRect(body, 1.5, 1.5);
-        QPainterPath shackle;
-        const qreal shackleRight = track.locked ? body.right() - 2 : body.right() + 3;
-        shackle.moveTo(body.left() + 2, body.top());
-        shackle.lineTo(body.left() + 2, lock.top() + 3);
-        shackle.quadTo(lock.center().x(), lock.top() - 2, shackleRight, lock.top() + 3);
-        shackle.lineTo(shackleRight, track.locked ? body.top() : lock.top() + 5);
-        painter.drawPath(shackle);
-        painter.setRenderHint(QPainter::Antialiasing, false);
+        paintTrackHeader(painter, index);
     }
 
     const int addRowTop = trackTop(timeline.trackCount() - 1) - kAddTrackRowHeight;
-    painter.setPen(QPen(kLineColor, 1, Qt::DashLine));
-    painter.drawLine(kHeaderWidth, addRowTop, width(), addRowTop);
+    painter.setPen(QPen(Colors::border, 1, Qt::DashLine));
+    painter.drawLine(kHeaderWidth, addRowTop + kAddTrackRowHeight - 1, width(), addRowTop + kAddTrackRowHeight - 1);
+
+    if (timeline.clipIds().isEmpty()) {
+        painter.setPen(Colors::textDim);
+        const QRect area(kHeaderWidth, kRulerHeight, width() - kHeaderWidth, height() - kRulerHeight);
+        painter.drawText(area, Qt::AlignCenter, tr("Drag clips here from the Clip Bin, or drop media files"));
+    }
 
     if (!range.isEmpty()) {
+        QColor shade = Colors::accent;
+        shade.setAlpha(38);
         const int top = trackTop(timeline.trackCount() - 1);
         painter.fillRect(QRectF(xFor(range.startUs), top, xFor(range.endUs) - xFor(range.startUs), height() - top)
                              .intersected(QRectF(kHeaderWidth, 0, width(), height())),
-                         kRangeColor);
+                         shade);
     }
 
     // What a drag will do, drawn over the clips.
@@ -230,9 +342,46 @@ void TimelineView::paintTracks(QPainter& painter) const {
         paintClip(painter, *clip, m_dragTrack, start, end - start, true);
     }
     painter.restore();
+}
 
-    painter.setPen(kLineColor);
-    painter.drawLine(kHeaderWidth, kRulerHeight, kHeaderWidth, height());
+void TimelineView::paintTrackHeader(QPainter& painter, int index) const {
+    const Track& track = m_editor.timeline().track(index);
+    const int top = trackTop(index);
+    QLinearGradient background(0, 0, kHeaderWidth, 0);
+    background.setColorAt(0, Colors::raised);
+    background.setColorAt(1, Colors::window);
+    painter.fillRect(0, top, kHeaderWidth, kTrackHeight, background);
+    painter.setPen(Colors::shadow);
+    painter.drawLine(0, top, kHeaderWidth, top);
+    painter.drawLine(kHeaderWidth - 1, top, kHeaderWidth - 1, top + kTrackHeight);
+
+    QFont font = painter.font();
+    font.setPixelSize(12);
+    font.setBold(true);
+    painter.setFont(font);
+    painter.setPen(track.locked ? Colors::textDim : Colors::text);
+    painter.drawText(QRect(14, top, kHeaderWidth - 50, kTrackHeight), Qt::AlignVCenter | Qt::AlignLeft,
+                     tr("Track %1").arg(index + 1));
+
+    // Padlock: closed and highlighted when locked.
+    const QRect lock = lockRect(index);
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QColor color = track.locked ? Colors::selection : Colors::textDim;
+    painter.setPen(QPen(color, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(track.locked ? color : Qt::transparent);
+    const QRectF body(lock.left() + 1, lock.top() + 7, lock.width() - 2, lock.height() - 7);
+    painter.drawRoundedRect(body, 2, 2);
+    QPainterPath shackle;
+    const qreal left = body.left() + 3;
+    const qreal right = body.right() - 3;
+    shackle.moveTo(left, body.top());
+    shackle.lineTo(left, lock.top() + 4);
+    shackle.arcTo(QRectF(left, lock.top(), right - left, 8), 180, -180);
+    shackle.lineTo(right, track.locked ? body.top() : lock.top() + 3);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(shackle);
+    painter.restore();
 }
 
 void TimelineView::paintClip(QPainter& painter, const Clip& clip, int track, std::int64_t startUs,
@@ -240,33 +389,107 @@ void TimelineView::paintClip(QPainter& painter, const Clip& clip, int track, std
     const QRectF box(xFor(startUs), trackTop(track) + kClipInset,
                      static_cast<double>(durationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
                      kTrackHeight - 2 * kClipInset);
-    const bool selected = m_editor.selection().contains(clip.id);
-    QColor fill = clip.kind == ClipKind::Callout ? kCalloutClipColor : clip.hasVideo ? kVideoClipColor : kAudioClipColor;
-    if (selected && !ghost) {
-        fill = fill.lighter(125);
-    }
+    painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
+    QPainterPath shape;
+    shape.addRoundedRect(box, kClipRadius, kClipRadius);
+
     if (ghost) {
-        fill.setAlpha(110);
-        painter.setPen(QPen(Qt::white, 1, Qt::DashLine));
-    } else {
-        painter.setPen(QPen(selected ? kSelectedBorderColor : fill.lighter(150), selected ? 2 : 1));
+        QColor fill = Colors::accent;
+        fill.setAlpha(70);
+        painter.setPen(QPen(Qt::white, 1.2, Qt::DashLine));
+        painter.setBrush(fill);
+        painter.drawPath(shape);
+        painter.restore();
+        return;
     }
-    painter.setBrush(fill);
-    painter.drawRoundedRect(box, 3, 3);
-    if (!ghost && clip.hasAudio) {
-        // Video clips carry their sound in the lower half, as in the reference editor; audio clips use it all.
-        const QRectF area = clip.hasVideo ? box.adjusted(1, box.height() / 2, -1, -2) : box.adjusted(1, 2, -1, -2);
-        paintWaveform(painter, clip, area);
+
+    const QColor base = clipColor(clip);
+    const bool selected = m_editor.selection().contains(clip.id);
+    if (selected) {
+        // A soft glow around the selection.
+        QColor glow = Colors::selection;
+        glow.setAlpha(70);
+        painter.setPen(QPen(glow, 6));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawPath(shape);
     }
-    if (!ghost) {
+
+    painter.setClipPath(shape, Qt::IntersectClip);
+    QLinearGradient fill(box.topLeft(), box.bottomLeft());
+    fill.setColorAt(0, base.lighter(selected ? 135 : 118));
+    fill.setColorAt(1, base.darker(115));
+    painter.fillRect(box, fill);
+
+    const QRectF title(box.left(), box.top(), box.width(), kClipTitleHeight);
+    const QRectF body = box.adjusted(0, kClipTitleHeight, 0, 0);
+    QRectF picture = body;
+    if (clip.hasAudio) {
+        const double audioHeight = clip.hasVideo ? body.height() * kAudioStripShare : body.height();
+        const QRectF strip(body.left(), body.bottom() - audioHeight, body.width(), audioHeight);
+        picture.setBottom(strip.top());
+        painter.fillRect(strip, Colors::audioClip.darker(150));
+        paintWaveform(painter, clip, strip.adjusted(0, 2, 0, -2));
+    }
+    if (clip.hasVideo && picture.height() > 4) {
+        paintThumbnails(painter, clip, picture);
+    }
+    if (clip.kind == ClipKind::Callout) {
+        QFont font = painter.font();
+        font.setPixelSize(12);
+        font.setItalic(true);
+        painter.setFont(font);
+        painter.setPen(QColor(255, 255, 255, 200));
+        painter.drawText(body.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft,
+                         QFontMetrics(font).elidedText(QStringLiteral("“%1”").arg(clip.text), Qt::ElideRight,
+                                                       qMax(0, qRound(body.width() - 16))));
+    }
+
+    painter.fillRect(title, QColor(0, 0, 0, 90));
+    const double iconSize = 11;
+    const double visibleLeft = std::max(title.left(), static_cast<double>(kHeaderWidth));
+    if (title.width() > 26) {
+        Icons::paint(painter, clipIcon(clip), QRectF(visibleLeft + 5, title.top() + 3, iconSize, iconSize), Qt::white);
+        QFont font = painter.font();
+        font.setPixelSize(11);
+        font.setItalic(false);
+        font.setBold(true);
+        painter.setFont(font);
         painter.setPen(Qt::white);
-        const QRectF textBox = clip.hasAudio && clip.hasVideo ? box.adjusted(6, 0, -6, -box.height() / 2)
-                                                              : box.adjusted(6, 0, -6, 0);
-        painter.drawText(textBox, Qt::AlignVCenter | Qt::AlignLeft,
-                         QFontMetrics(painter.font()).elidedText(clip.name, Qt::ElideRight, qMax(0, qRound(textBox.width()))));
+        const QRectF text(visibleLeft + 20, title.top(), title.right() - visibleLeft - 24, title.height());
+        painter.drawText(text, Qt::AlignVCenter | Qt::AlignLeft,
+                         QFontMetrics(font).elidedText(clip.name, Qt::ElideRight, qMax(0, qRound(text.width()))));
     }
-    painter.setRenderHint(QPainter::Antialiasing, false);
+
+    painter.setClipping(false);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(selected ? QPen(Colors::selection, 2) : QPen(base.lighter(160), 1));
+    painter.drawPath(shape);
+    painter.restore();
+}
+
+void TimelineView::paintThumbnails(QPainter& painter, const Clip& clip, const QRectF& area) const {
+    const Thumbnails* thumbnails = m_thumbnails != nullptr ? m_thumbnails->thumbnails(clip.mediaPath) : nullptr;
+    if (thumbnails == nullptr || thumbnails->frames.isEmpty()) {
+        return;
+    }
+    const QImage& sample = thumbnails->frames.first();
+    const double tileWidth = std::max(8.0, area.height() * sample.width() / std::max(1, sample.height()));
+    const double visibleLeft = std::max(area.left(), static_cast<double>(kHeaderWidth));
+    // Tiles stay put relative to the clip while scrolling.
+    double x = area.left() + std::floor((visibleLeft - area.left()) / tileWidth) * tileWidth;
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    for (; x < std::min(area.right(), static_cast<double>(width())); x += tileWidth) {
+        const double sourceUs = clip.sourceInUs + (x - area.left()) / m_pixelsPerSecond * Timecode::kMicrosecondsPerSecond;
+        const auto index = std::clamp<qsizetype>(static_cast<qsizetype>(sourceUs / std::max<std::int64_t>(thumbnails->intervalUs, 1)), 0,
+                                                 thumbnails->frames.size() - 1);
+        painter.drawImage(QRectF(x, area.top(), tileWidth, area.height()), thumbnails->frames.at(index));
+    }
+    // A thin shade keeps the title and the waveform readable over bright pictures.
+    QLinearGradient shade(area.topLeft(), area.bottomLeft());
+    shade.setColorAt(0, QColor(0, 0, 0, 40));
+    shade.setColorAt(1, QColor(0, 0, 0, 0));
+    painter.fillRect(area, shade);
 }
 
 void TimelineView::paintWaveform(QPainter& painter, const Clip& clip, const QRectF& area) const {
@@ -276,7 +499,7 @@ void TimelineView::paintWaveform(QPainter& painter, const Clip& clip, const QRec
     }
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, false);
-    painter.setPen(kWaveformColor);
+    painter.setPen(Colors::waveform);
     const double centre = area.center().y();
     const double halfHeight = area.height() / 2;
     // One line per screen pixel, from the loudest slice that pixel covers.
@@ -291,7 +514,7 @@ void TimelineView::paintWaveform(QPainter& painter, const Clip& clip, const QRec
         for (qsizetype i = std::max<qsizetype>(first, 0); i < std::min(last, waveform->peaks.size()); ++i) {
             peak = std::max(peak, waveform->peaks.at(i));
         }
-        const double extent = std::max(0.5, peak * halfHeight);
+        const double extent = std::max(0.5, std::sqrt(peak) * halfHeight);
         painter.drawLine(QPointF(x, centre - extent), QPointF(x, centre + extent));
     }
     painter.restore();
@@ -300,29 +523,64 @@ void TimelineView::paintWaveform(QPainter& painter, const Clip& clip, const QRec
 void TimelineView::paintPlayhead(QPainter& painter) const {
     const TimeRange range = m_editor.range();
     painter.save();
-    painter.setClipRect(kHeaderWidth - 10, 0, width(), height());
+    painter.setClipRect(kHeaderWidth, 0, width() - kHeaderWidth, height());
     painter.setRenderHint(QPainter::Antialiasing);
 
     const qreal inX = xFor(range.startUs);
     const qreal outX = xFor(range.endUs);
-    painter.setPen(QPen(kInColor, 1));
-    painter.drawLine(QPointF(inX, kRulerHeight), QPointF(inX, height()));
+    const qreal headX = xFor(m_editor.playheadUs());
     if (!range.isEmpty()) {
-        painter.setPen(QPen(kOutColor, 1));
+        QColor in = Colors::inPoint;
+        QColor out = Colors::outPoint;
+        in.setAlpha(170);
+        out.setAlpha(170);
+        painter.setPen(QPen(in, 1));
+        painter.drawLine(QPointF(inX, kRulerHeight), QPointF(inX, height()));
+        painter.setPen(QPen(out, 1));
         painter.drawLine(QPointF(outX, kRulerHeight), QPointF(outX, height()));
     }
 
-    // Head on the playhead; green (in) flag to its left, red (out) flag to its right.
-    const qreal headX = xFor(m_editor.playheadUs());
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(kPlayheadColor);
-    painter.drawRoundedRect(QRectF(headX - 6, 2, 12, 11), 2, 2);
-    const QRectF in = inHandleRect();
-    painter.setBrush(kInColor);
-    painter.drawPolygon(QPolygonF{in.topRight(), in.bottomRight(), QPointF(in.left(), in.center().y())});
-    const QRectF out = outHandleRect();
-    painter.setBrush(kOutColor);
-    painter.drawPolygon(QPolygonF{out.topLeft(), out.bottomLeft(), QPointF(out.right(), out.center().y())});
+    // The playhead line, with a dark edge so it reads over light clips.
+    painter.setPen(QPen(QColor(0, 0, 0, 120), 3));
+    painter.drawLine(QPointF(headX, kHeadTop + kHeadBody), QPointF(headX, height()));
+    painter.setPen(QPen(Colors::text, 1.2));
+    painter.drawLine(QPointF(headX, kHeadTop + kHeadBody), QPointF(headX, height()));
+
+    // The in (green) and out (red) handles sit at the foot of the head, at the ends of the selection.
+    const auto handle = [&painter](const QRectF& rect, const QColor& color) {
+        QPainterPath path;
+        path.addRoundedRect(rect, 3, 3);
+        QLinearGradient fill(rect.topLeft(), rect.bottomLeft());
+        fill.setColorAt(0, color.lighter(125));
+        fill.setColorAt(1, color.darker(115));
+        painter.setPen(QPen(QColor(255, 255, 255, 210), 1));
+        painter.setBrush(fill);
+        painter.drawPath(path);
+    };
+    handle(inHandleRect(), Colors::inPoint);
+    handle(outHandleRect(), Colors::outPoint);
+
+    // The head: a rounded tab pointing down at the timeline.
+    QPainterPath head;
+    const double half = kHeadWidth / 2;
+    head.moveTo(headX - half + 3, kHeadTop);
+    head.lineTo(headX + half - 3, kHeadTop);
+    head.quadTo(headX + half, kHeadTop, headX + half, kHeadTop + 3);
+    head.lineTo(headX + half, kHeadTop + kHeadBody - 4);
+    head.lineTo(headX, kHeadTop + kHeadBody + kHeadPoint - 4);
+    head.lineTo(headX - half, kHeadTop + kHeadBody - 4);
+    head.lineTo(headX - half, kHeadTop + 3);
+    head.quadTo(headX - half, kHeadTop, headX - half + 3, kHeadTop);
+    QLinearGradient headFill(0, kHeadTop, 0, kHeadTop + kHeadBody);
+    headFill.setColorAt(0, QColor(0xf7, 0xf8, 0xfa));
+    headFill.setColorAt(1, QColor(0xc4, 0xc9, 0xd1));
+    painter.setPen(QPen(Colors::shadow, 1));
+    painter.setBrush(headFill);
+    painter.drawPath(head);
+    painter.setPen(QPen(QColor(0x7a, 0x80, 0x8a), 1));
+    for (const double y : {kHeadTop + 5.0, kHeadTop + 8.0}) {
+        painter.drawLine(QPointF(headX - 3, y), QPointF(headX + 3, y));
+    }
     painter.restore();
 }
 
@@ -330,18 +588,20 @@ void TimelineView::paintDropGhost(QPainter& painter) const {
     if (!m_dropActive) {
         return;
     }
-    const int top = m_dropTrack < m_editor.timeline().trackCount()
-                        ? trackTop(m_dropTrack)
-                        : trackTop(m_editor.timeline().trackCount() - 1) - kAddTrackRowHeight;
-    const int rowHeight = m_dropTrack < m_editor.timeline().trackCount() ? kTrackHeight : kAddTrackRowHeight;
+    const bool newTrack = m_dropTrack >= m_editor.timeline().trackCount();
+    const int top = newTrack ? trackTop(m_editor.timeline().trackCount() - 1) - kAddTrackRowHeight : trackTop(m_dropTrack);
+    const int rowHeight = newTrack ? kAddTrackRowHeight : kTrackHeight;
     const QRectF box(xFor(m_dropStartUs), top + kClipInset,
                      static_cast<double>(m_dropDurationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
                      rowHeight - 2 * kClipInset);
     painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
     painter.setClipRect(kHeaderWidth, kRulerHeight, width() - kHeaderWidth, height());
-    painter.setPen(QPen(Qt::white, 1, Qt::DashLine));
-    painter.setBrush(QColor(255, 255, 255, 40));
-    painter.drawRect(box);
+    QColor fill = Colors::accent;
+    fill.setAlpha(80);
+    painter.setPen(QPen(Colors::accentLight, 1.5, Qt::DashLine));
+    painter.setBrush(fill);
+    painter.drawRoundedRect(box, kClipRadius, kClipRadius);
     painter.restore();
 }
 
@@ -354,12 +614,16 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
     m_dragStarted = false;
     m_drag = DragMode::None;
 
+    if (inHandleRect().contains(position)) {
+        m_drag = DragMode::RangeIn;
+        return;
+    }
+    if (outHandleRect().contains(position)) {
+        m_drag = DragMode::RangeOut;
+        return;
+    }
     if (position.y() < kRulerHeight) {
-        if (inHandleRect().contains(position)) {
-            m_drag = DragMode::RangeIn;
-        } else if (outHandleRect().contains(position)) {
-            m_drag = DragMode::RangeOut;
-        } else if (position.x() >= kHeaderWidth) {
+        if (position.x() >= kHeaderWidth) {
             m_drag = DragMode::Playhead;
             m_editor.setPlayhead(positionFor(position.x()));
             emit userSeeked();
@@ -533,18 +797,15 @@ void TimelineView::wheelEvent(QWheelEvent* event) {
 }
 
 void TimelineView::dragEnterEvent(QDragEnterEvent* event) {
-    if (event->mimeData()->hasFormat(QString::fromLatin1(kMediaMimeType))) {
+    if (event->mimeData()->hasFormat(QString::fromLatin1(kMediaMimeType)) || !localFiles(event->mimeData()).isEmpty()) {
         event->acceptProposedAction();
     }
 }
 
 void TimelineView::dragMoveEvent(QDragMoveEvent* event) {
-    QByteArray payload = event->mimeData()->data(QString::fromLatin1(kMediaMimeType));
-    QDataStream stream(&payload, QIODevice::ReadOnly);
-    qint32 index = 0;
-    qint64 duration = 0;
-    stream >> index >> duration;
-
+    const QMimeData* mime = event->mimeData();
+    // Files from the file manager are not probed yet; their ghost has the length of a still.
+    const qint64 duration = mime->hasFormat(QString::fromLatin1(kMediaMimeType)) ? readPayload(mime).second : 0;
     m_dropActive = true;
     m_dropDurationUs = duration > 0 ? duration : Timeline::kDefaultStillDurationUs;
     m_dropTrack = std::max(trackAtY(event->position().y()), 0);
@@ -559,13 +820,15 @@ void TimelineView::dragLeaveEvent(QDragLeaveEvent*) {
 }
 
 void TimelineView::dropEvent(QDropEvent* event) {
-    QByteArray payload = event->mimeData()->data(QString::fromLatin1(kMediaMimeType));
-    QDataStream stream(&payload, QIODevice::ReadOnly);
-    qint32 index = 0;
-    stream >> index;
+    const QMimeData* mime = event->mimeData();
     m_dropActive = false;
     event->acceptProposedAction();
-    emit mediaDropped(index, m_dropTrack, m_dropStartUs);
+    update();
+    if (mime->hasFormat(QString::fromLatin1(kMediaMimeType))) {
+        emit mediaDropped(readPayload(mime).first, m_dropTrack, m_dropStartUs);
+    } else {
+        emit filesDropped(localFiles(mime), m_dropTrack, m_dropStartUs);
+    }
 }
 
 void TimelineView::resizeEvent(QResizeEvent*) {
@@ -574,14 +837,22 @@ void TimelineView::resizeEvent(QResizeEvent*) {
 }
 
 void TimelineView::updateCursor(QPointF position) {
+    if (inHandleRect().contains(position) || outHandleRect().contains(position)) {
+        setCursor(Qt::SizeHorCursor);
+        return;
+    }
     const ClipId id = position.y() >= kRulerHeight && position.x() >= kHeaderWidth ? clipAt(position) : 0;
-    setCursor(id != 0 && edgeAt(position, id) ? Qt::SizeHorCursor : Qt::ArrowCursor);
+    if (id != 0) {
+        setCursor(edgeAt(position, id) ? Qt::SizeHorCursor : Qt::OpenHandCursor);
+    } else {
+        setCursor(Qt::ArrowCursor);
+    }
 }
 
 void TimelineView::placeAddTrackButton() {
     const int rowTop = trackTop(m_editor.timeline().trackCount() - 1) - kAddTrackRowHeight;
-    const int side = kAddTrackRowHeight - 12;
-    m_addTrackButton->setGeometry(kHeaderWidth - side - 10, rowTop + 6, side, side);
+    const int side = kAddTrackRowHeight - 10;
+    m_addTrackButton->setGeometry(kHeaderWidth - side - 12, rowTop + 5, side, side);
 }
 
 ClipId TimelineView::clipAt(QPointF position, int* track) const {
@@ -618,13 +889,15 @@ std::optional<ClipEdge> TimelineView::edgeAt(QPointF position, ClipId id) const 
 }
 
 QRectF TimelineView::inHandleRect() const {
-    return {xFor(m_editor.range().startUs) - 9, kRulerHeight - 15.0, 9, 13};
+    return {xFor(m_editor.range().startUs) - kHandleWidth - 1, kRulerHeight - kHandleHeight - 2, kHandleWidth, kHandleHeight};
 }
 
-QRectF TimelineView::outHandleRect() const { return {xFor(m_editor.range().endUs), kRulerHeight - 15.0, 9, 13}; }
+QRectF TimelineView::outHandleRect() const {
+    return {xFor(m_editor.range().endUs) + 1, kRulerHeight - kHandleHeight - 2, kHandleWidth, kHandleHeight};
+}
 
 QRect TimelineView::lockRect(int track) const {
-    return {kHeaderWidth - 28, trackTop(track) + (kTrackHeight - 16) / 2, 14, 16};
+    return {kHeaderWidth - 32, trackTop(track) + (kTrackHeight - 18) / 2, 14, 18};
 }
 
 int TimelineView::trackTop(int index) const { return height() - (index + 1) * kTrackHeight; }
@@ -642,12 +915,12 @@ int TimelineView::requiredHeight() const {
 }
 
 qreal TimelineView::xFor(std::int64_t positionUs) const {
-    return kHeaderWidth - m_scrollX +
+    return kHeaderWidth + kContentPadding - m_scrollX +
            static_cast<double>(positionUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond;
 }
 
 std::int64_t TimelineView::positionFor(qreal x) const {
-    const double seconds = (x - kHeaderWidth + m_scrollX) / m_pixelsPerSecond;
+    const double seconds = (x - kHeaderWidth - kContentPadding + m_scrollX) / m_pixelsPerSecond;
     return std::max<std::int64_t>(static_cast<std::int64_t>(seconds * Timecode::kMicrosecondsPerSecond), 0);
 }
 

@@ -1,31 +1,39 @@
 #include "ui/MainWindow.h"
 
+#include "core/ProjectFile.h"
 #include "media/Exporter.h"
 #include "media/FrameRenderer.h"
 #include "ui/CalloutsPanel.h"
 #include "ui/ClipBinPanel.h"
-#include "ui/ProduceDialog.h"
 #include "ui/FrameView.h"
 #include "ui/PreviewPanel.h"
+#include "ui/ProduceDialog.h"
+#include "ui/ShortcutsDialog.h"
+#include "ui/Theme.h"
 #include "ui/TimelinePanel.h"
 #include "ui/TimelineView.h"
 #include "ui/ToolPanel.h"
 
 #include <QApplication>
+#include <QCloseEvent>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFutureWatcher>
-#include <QProgressDialog>
-#include <QTimer>
-#include <QtConcurrent/QtConcurrentRun>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
+#include <QProgressDialog>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QStatusBar>
-#include <QStyle>
+#include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <atomic>
@@ -36,35 +44,74 @@ namespace clipforge {
 namespace {
 
 constexpr int kStatusMessageMs = 5000;
+const QString kMediaFilter = QStringLiteral("Media (*.mp4 *.mov *.mkv *.avi *.webm *.wmv *.mp3 *.wav *.m4a *.aac *.flac "
+                                            "*.png *.jpg *.jpeg *.bmp *.gif);;All files (*)");
 
-QWidget* notImplementedPage(const QString& tool) {
-    auto* label = new QLabel(QObject::tr("%1 is not implemented yet.").arg(tool));
+QWidget* notImplementedPage(const QString& tool, IconKind icon) {
+    auto* page = new QWidget;
+    auto* layout = new QVBoxLayout(page);
+    auto* glyph = new QLabel(page);
+    glyph->setPixmap(Icons::icon(icon, Colors::textDim).pixmap(48, 48));
+    glyph->setAlignment(Qt::AlignCenter);
+    auto* label = new QLabel(QObject::tr("%1\nnot implemented yet").arg(tool), page);
+    label->setObjectName(QStringLiteral("hint"));
     label->setAlignment(Qt::AlignCenter);
-    label->setEnabled(false);
-    return label;
+    layout->addStretch();
+    layout->addWidget(glyph);
+    layout->addWidget(label);
+    layout->addStretch();
+    return page;
+}
+
+QString keysText(const QList<QKeySequence>& shortcuts) {
+    QStringList keys;
+    for (const QKeySequence& shortcut : shortcuts) {
+        keys.append(shortcut.toString(QKeySequence::NativeText));
+    }
+    return keys.join(QStringLiteral(" / "));
+}
+
+QString plainText(QString text) { return text.remove(QLatin1Char('&')).remove(QStringLiteral("...")); }
+
+QStringList localFiles(const QMimeData* mime) {
+    QStringList files;
+    for (const QUrl& url : mime->urls()) {
+        if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) {
+            files.append(url.toLocalFile());
+        }
+    }
+    return files;
+}
+
+bool isProjectFile(const QString& path) {
+    return QFileInfo(path).suffix().compare(QLatin1String(ProjectFile::kExtension), Qt::CaseInsensitive) == 0;
 }
 
 } // namespace
 
 MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
-    : QMainWindow(parent), m_options(options), m_clipBin(new ClipBinPanel), m_preview(new PreviewPanel),
+    : QMainWindow(parent), m_options(options), m_clipBin(new ClipBinPanel(m_thumbnails)), m_preview(new PreviewPanel),
       m_timelinePanel(new TimelinePanel(m_editor)), m_renderer(new FrameRenderer) {
-    setWindowTitle(tr("Clipforge - Untitled"));
-    resize(1600, 900);
+    resize(1600, 940);
+    setAcceptDrops(true);
 
     m_tools = new ToolPanel;
     m_callouts = new CalloutsPanel(m_editor);
-    m_tools->addPage(tr("Clip Bin"), m_clipBin);
-    m_tools->addPage(tr("Library"), notImplementedPage(tr("Library")));
-    m_tools->addPage(tr("Callouts"), m_callouts);
-    for (const QString& tool : {tr("Zoom-n-Pan"), tr("Audio"), tr("Transitions"), tr("Cursor Effects"),
-                                tr("Visual Properties"), tr("Voice Narration")}) {
-        m_tools->addPage(tool, notImplementedPage(tool));
+    m_tools->addPage(tr("Clip Bin"), Icons::icon(IconKind::ClipBin), tr("Clip Bin: the media of this project"), m_clipBin);
+    m_tools->addPage(tr("Library"), Icons::icon(IconKind::Library), tr("Library (not implemented yet)"),
+                     notImplementedPage(tr("Library"), IconKind::Library));
+    m_tools->addPage(tr("Callouts"), Icons::icon(IconKind::Callouts), tr("Callouts: text over the video (C)"), m_callouts);
+    const std::pair<QString, IconKind> otherTools[] = {
+        {tr("Zoom-n-Pan"), IconKind::ZoomPan},           {tr("Audio"), IconKind::Audio},
+        {tr("Transitions"), IconKind::Transitions},      {tr("Cursor Effects"), IconKind::CursorEffects},
+        {tr("Visual Properties"), IconKind::VisualProperties}, {tr("Voice Narration"), IconKind::VoiceNarration},
+    };
+    for (const auto& [tool, icon] : otherTools) {
+        m_tools->addPage(tool, Icons::icon(icon), tr("%1 (not implemented yet)").arg(tool), notImplementedPage(tool, icon));
     }
-    ToolPanel* tools = m_tools;
 
     auto* top = new QSplitter(Qt::Horizontal);
-    top->addWidget(tools);
+    top->addWidget(m_tools);
     top->addWidget(m_preview);
     top->setStretchFactor(0, 1);
     top->setStretchFactor(1, 2);
@@ -79,7 +126,7 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     createMenus();
     createToolBar();
     createHiddenShortcuts();
-    statusBar();
+    statusBar()->showMessage(tr("Ready. Drop media files anywhere in the window to import them."), kStatusMessageMs);
 
     m_renderer->moveToThread(&m_renderThread);
     connect(&m_renderThread, &QThread::finished, m_renderer, &QObject::deleteLater);
@@ -88,33 +135,50 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     m_renderThread.start();
 
     TimelineView* view = m_timelinePanel->view();
+    view->setWaveforms(&m_waveforms);
+    view->setThumbnails(&m_thumbnails);
     connect(&m_editor, &TimelineEditor::changed, this, &MainWindow::onEditorChanged);
     connect(view, &TimelineView::userSeeked, &m_playback, &Playback::stop);
-    connect(view, &TimelineView::mediaDropped, this, [this](int index, int track, std::int64_t startUs) {
-        if (const MediaInfo* media = m_clipBin->media(index)) {
+    connect(view, &TimelineView::mediaDropped, this, [this](const QString& path, int track, std::int64_t startUs) {
+        if (const MediaInfo* media = m_clipBin->mediaFor(path)) {
             m_editor.addMedia(*media, track, startUs);
         }
     });
-    connect(m_clipBin, &ClipBinPanel::addToTimelineRequested, this,
-            [this](const MediaInfo& media) { m_editor.addMediaAtPlayhead(media); });
+    connect(view, &TimelineView::filesDropped, this, &MainWindow::addFilesToTimeline);
+    connect(m_clipBin, &ClipBinPanel::addToTimelineRequested, this, [this](const MediaInfo& media) {
+        leaveMediaPreview();
+        m_editor.addMediaAtPlayhead(media);
+    });
+    connect(m_clipBin, &ClipBinPanel::previewRequested, this, &MainWindow::previewMedia);
+    connect(m_clipBin, &ClipBinPanel::importRequested, this, &MainWindow::importMedia);
+    connect(m_clipBin, &ClipBinPanel::filesDropped, this, &MainWindow::importFiles);
+    connect(m_clipBin, &ClipBinPanel::removeUnusedRequested, this, &MainWindow::removeUnusedMedia);
+    connect(m_clipBin, &ClipBinPanel::contentsChanged, this, [this] {
+        ++m_binRevision;
+        updateTitle();
+    });
     connect(m_preview, &PreviewPanel::seekRequested, this, [this](std::int64_t positionUs) {
         m_playback.stop();
-        m_editor.setPlayhead(positionUs);
+        setShownPosition(positionUs);
     });
     connect(m_preview->canvas(), &FrameView::resized, this, &MainWindow::requestPreviewFrame);
     connect(&m_playback, &Playback::positionChanged, this, [this](std::int64_t positionUs) {
-        m_editor.setPlayhead(positionUs);
-        m_timelinePanel->ensureVisible(positionUs);
+        setShownPosition(positionUs);
+        if (!m_source) {
+            m_timelinePanel->ensureVisible(positionUs);
+        }
     });
     connect(&m_playback, &Playback::playingChanged, this, [this](bool playing) {
-        m_actions.playPause->setIcon(style()->standardIcon(playing ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
+        m_actions.playPause->setIcon(Icons::icon(playing ? IconKind::Pause : IconKind::Play));
         if (!playing) {
             m_audio.stop();
         }
     });
-    view->setWaveforms(&m_waveforms);
 
     onEditorChanged();
+    m_savedRevision = m_editor.revision();
+    m_savedBinRevision = m_binRevision;
+    updateTitle();
 }
 
 MainWindow::~MainWindow() {
@@ -122,71 +186,94 @@ MainWindow::~MainWindow() {
     m_renderThread.wait();
 }
 
-QAction* MainWindow::makeAction(const QString& text, const QList<QKeySequence>& shortcuts,
-                                std::function<void()> handler) {
+QAction* MainWindow::makeAction(const QString& group, const QString& text, const QList<QKeySequence>& shortcuts,
+                                std::function<void()> handler, std::optional<IconKind> icon) {
     auto* action = new QAction(text, this);
     action->setShortcuts(shortcuts);
     // Window-wide, like the reference editor: the keys work wherever the focus is.
     action->setShortcutContext(Qt::WindowShortcut);
+    action->setToolTip(shortcuts.isEmpty() ? plainText(text)
+                                           : QStringLiteral("%1  <span style='color:#a3a8b0'>%2</span>")
+                                                 .arg(plainText(text).toHtmlEscaped(), keysText(shortcuts)));
+    if (icon) {
+        action->setIcon(Icons::icon(*icon));
+    }
     connect(action, &QAction::triggered, this, std::move(handler));
     addAction(action);
+    m_shortcutActions.append({group, action});
     return action;
 }
 
-QAction* MainWindow::makeDisabledAction(const QString& text, const QKeySequence& shortcut) {
+QAction* MainWindow::makeDisabledAction(const QString& text, const QKeySequence& shortcut, std::optional<IconKind> icon) {
     auto* action = new QAction(text, this);
     action->setShortcut(shortcut);
     action->setEnabled(false);
-    action->setToolTip(tr("%1 (not implemented yet)").arg(text));
+    action->setToolTip(tr("%1 (not implemented yet)").arg(plainText(text)));
+    if (icon) {
+        action->setIcon(Icons::icon(*icon));
+    }
     return action;
 }
 
 void MainWindow::createMenus() {
     TimelinePanel* timeline = m_timelinePanel;
+    const QString fileGroup = tr("Project (File menu)");
+    const QString editGroup = tr("Timeline functions (Edit menu)");
+    const QString viewGroup = tr("Timeline view (View menu)");
+    const QString playGroup = tr("Playback (Play menu)");
 
     QMenu* file = menuBar()->addMenu(tr("&File"));
-    file->addAction(makeDisabledAction(tr("&New project"), QKeySequence(Qt::CTRL | Qt::Key_N)));
-    file->addAction(makeDisabledAction(tr("&Open project..."), QKeySequence(Qt::CTRL | Qt::Key_O)));
+    file->addAction(makeAction(fileGroup, tr("&New project"), {QKeySequence(Qt::CTRL | Qt::Key_N)}, [this] { newProjectCommand(); },
+                               IconKind::NewProject));
+    file->addAction(makeAction(fileGroup, tr("&Open project..."), {QKeySequence(Qt::CTRL | Qt::Key_O)},
+                               [this] { openProjectCommand(); }, IconKind::OpenProject));
     file->addSeparator();
-    file->addAction(makeDisabledAction(tr("&Save project"), QKeySequence(Qt::CTRL | Qt::Key_S)));
+    file->addAction(makeAction(fileGroup, tr("&Save project"), {QKeySequence(Qt::CTRL | Qt::Key_S)}, [this] { saveProjectCommand(); },
+                               IconKind::SaveProject));
+    file->addAction(makeAction(fileGroup, tr("Save project &as..."), {}, [this] { saveProjectAsCommand(); }));
     file->addSeparator();
-    m_actions.produce = makeAction(tr("&Produce and share..."), {QKeySequence(Qt::CTRL | Qt::Key_P)}, [this] { produce(); });
+    m_actions.produce = makeAction(fileGroup, tr("&Produce and share..."), {QKeySequence(Qt::CTRL | Qt::Key_P)},
+                                   [this] { produce(); }, IconKind::Produce);
     file->addAction(m_actions.produce);
     file->addSeparator();
-    m_actions.importMedia = makeAction(tr("&Import media..."), {QKeySequence(Qt::CTRL | Qt::Key_I)}, [this] { importMedia(); });
+    m_actions.importMedia = makeAction(fileGroup, tr("&Import media..."), {QKeySequence(Qt::CTRL | Qt::Key_I)},
+                                       [this] { importMedia(); }, IconKind::Import);
     file->addAction(m_actions.importMedia);
     file->addSeparator();
     file->addAction(tr("E&xit"), this, &QWidget::close);
 
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
-    m_actions.undo = makeAction(tr("Undo"), {QKeySequence(Qt::CTRL | Qt::Key_Z)}, [this] { m_editor.undo(); });
-    m_actions.redo = makeAction(tr("Redo"), {QKeySequence(Qt::CTRL | Qt::Key_Y)}, [this] { m_editor.redo(); });
-    m_actions.cut = makeAction(tr("Cut"), {QKeySequence(Qt::CTRL | Qt::Key_X)}, [this] { m_editor.cut(); });
-    m_actions.copy = makeAction(tr("Copy"), {QKeySequence(Qt::CTRL | Qt::Key_C)}, [this] { m_editor.copy(); });
-    m_actions.paste = makeAction(tr("Paste"), {QKeySequence(Qt::CTRL | Qt::Key_V)}, [this] { m_editor.paste(); });
-    m_actions.remove = makeAction(tr("Delete"), {QKeySequence(Qt::Key_Delete)}, [this] { m_editor.deleteSelection(); });
-    m_actions.split = makeAction(tr("Split"), {QKeySequence(Qt::Key_S)}, [this] { m_editor.split(); });
-    m_actions.undo->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::EditUndo));
-    m_actions.redo->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::EditRedo));
-    m_actions.cut->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::EditCut));
-    m_actions.copy->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::EditCopy));
-    m_actions.paste->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::EditPaste));
+    m_actions.undo = makeAction(editGroup, tr("Undo"), {QKeySequence(Qt::CTRL | Qt::Key_Z)}, [this] { m_editor.undo(); }, IconKind::Undo);
+    m_actions.redo = makeAction(editGroup, tr("Redo"), {QKeySequence(Qt::CTRL | Qt::Key_Y)}, [this] { m_editor.redo(); }, IconKind::Redo);
+    m_actions.cut = makeAction(editGroup, tr("Cut"), {QKeySequence(Qt::CTRL | Qt::Key_X)}, [this] { m_editor.cut(); }, IconKind::Cut);
+    m_actions.copy = makeAction(editGroup, tr("Copy"), {QKeySequence(Qt::CTRL | Qt::Key_C)}, [this] { m_editor.copy(); }, IconKind::Copy);
+    m_actions.paste = makeAction(editGroup, tr("Paste"), {QKeySequence(Qt::CTRL | Qt::Key_V)}, [this] { m_editor.paste(); }, IconKind::Paste);
+    m_actions.remove = makeAction(editGroup, tr("Delete"), {QKeySequence(Qt::Key_Delete)}, [this] {
+        // In the Clip Bin, Delete removes the file from the bin; on the timeline it deletes the selection.
+        if (m_clipBin->hasListFocus()) {
+            m_clipBin->removeSelected();
+        } else {
+            m_editor.deleteSelection();
+        }
+    });
+    m_actions.split = makeAction(editGroup, tr("Split"), {QKeySequence(Qt::Key_S)}, [this] { m_editor.split(); }, IconKind::Split);
     edit->addActions({m_actions.undo, m_actions.redo});
     edit->addSeparator();
     edit->addActions({m_actions.cut, m_actions.copy, m_actions.paste, m_actions.remove});
     edit->addSeparator();
     edit->addAction(m_actions.split);
-    edit->addAction(makeAction(tr("Split all"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)}, [this] { m_editor.splitAll(); }));
+    edit->addAction(makeAction(editGroup, tr("Split all"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)}, [this] { m_editor.splitAll(); }));
     m_timelinePanel->setEditActions(m_actions.undo, m_actions.redo, m_actions.cut, m_actions.split, m_actions.copy,
                                     m_actions.paste);
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
-    view->addAction(makeAction(tr("Zoom in"), {QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal)},
-                               [timeline] { timeline->zoomIn(); }));
-    view->addAction(makeAction(tr("Zoom out"), {QKeySequence(Qt::CTRL | Qt::Key_Minus)}, [timeline] { timeline->zoomOut(); }));
-    view->addAction(makeAction(tr("Zoom to fit"), {QKeySequence(Qt::CTRL | Qt::Key_F9)}, [timeline] { timeline->zoomToFit(); }));
-    view->addAction(makeAction(tr("Zoom to max"), {QKeySequence(Qt::CTRL | Qt::Key_F11)}, [timeline] { timeline->zoomToMax(); }));
-    view->addAction(makeAction(tr("Zoom to selection"), {QKeySequence(Qt::CTRL | Qt::Key_F10)}, [this, timeline] {
+    view->addAction(makeAction(viewGroup, tr("Zoom in"), {QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal)},
+                               [timeline] { timeline->zoomIn(); }, IconKind::ZoomIn));
+    view->addAction(makeAction(viewGroup, tr("Zoom out"), {QKeySequence(Qt::CTRL | Qt::Key_Minus)}, [timeline] { timeline->zoomOut(); },
+                               IconKind::ZoomOut));
+    view->addAction(makeAction(viewGroup, tr("Zoom to fit"), {QKeySequence(Qt::CTRL | Qt::Key_F9)}, [timeline] { timeline->zoomToFit(); }));
+    view->addAction(makeAction(viewGroup, tr("Zoom to max"), {QKeySequence(Qt::CTRL | Qt::Key_F11)}, [timeline] { timeline->zoomToMax(); }));
+    view->addAction(makeAction(viewGroup, tr("Zoom to selection"), {QKeySequence(Qt::CTRL | Qt::Key_F10)}, [this, timeline] {
         TimeRange range = m_editor.range();
         if (range.isEmpty() && !m_editor.selection().isEmpty()) {
             // Without a playhead selection, zoom to the selected clips.
@@ -201,50 +288,49 @@ void MainWindow::createMenus() {
     }));
 
     QMenu* play = menuBar()->addMenu(tr("&Play"));
-    m_actions.playPause = makeAction(tr("Play/Pause"), {QKeySequence(Qt::Key_Space), QKeySequence(Qt::CTRL | Qt::Key_Space)},
-                                     [this] { playPause(); });
-    m_actions.playPause->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+    m_actions.playPause = makeAction(playGroup, tr("Play/Pause"), {QKeySequence(Qt::Key_Space), QKeySequence(Qt::CTRL | Qt::Key_Space)},
+                                     [this] { playPause(); }, IconKind::Play);
     play->addAction(m_actions.playPause);
-    play->addAction(makeAction(tr("Play from beginning"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Space)},
+    play->addAction(makeAction(playGroup, tr("Play from beginning"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Space)},
                                [this] { playFrom(0); }));
-    play->addAction(makeAction(tr("Stop"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Space)}, [this] { stopAndReturn(); }));
+    play->addAction(makeAction(playGroup, tr("Stop"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Space)}, [this] { stopAndReturn(); }));
     play->addSeparator();
-    play->addAction(makeAction(tr("Jump to beginning"), {QKeySequence(Qt::CTRL | Qt::Key_Home)}, [this] {
+    play->addAction(makeAction(playGroup, tr("Jump to beginning"), {QKeySequence(Qt::CTRL | Qt::Key_Home)}, [this] {
         m_playback.stop();
         m_editor.jumpToStart(false);
     }));
-    play->addAction(makeAction(tr("Jump to end"), {QKeySequence(Qt::CTRL | Qt::Key_End)}, [this] {
+    play->addAction(makeAction(playGroup, tr("Jump to end"), {QKeySequence(Qt::CTRL | Qt::Key_End)}, [this] {
         m_playback.stop();
         m_editor.jumpToEnd(false);
     }));
-    m_actions.previousClip = makeAction(tr("Previous clip"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left)}, [this] {
+    m_actions.previousClip = makeAction(playGroup, tr("Previous clip"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left)}, [this] {
         m_playback.stop();
         m_editor.jumpToAdjacentClip(false, false);
-    });
-    m_actions.nextClip = makeAction(tr("Next clip"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right)}, [this] {
+    }, IconKind::PreviousClip);
+    m_actions.nextClip = makeAction(playGroup, tr("Next clip"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right)}, [this] {
         m_playback.stop();
         m_editor.jumpToAdjacentClip(true, false);
-    });
-    m_actions.stepBackward = makeAction(tr("Step backward"), {QKeySequence(Qt::CTRL | Qt::Key_Left)}, [this] {
+    }, IconKind::NextClip);
+    m_actions.stepBackward = makeAction(playGroup, tr("Step backward"), {QKeySequence(Qt::CTRL | Qt::Key_Left)}, [this] {
         m_playback.stop();
         m_editor.stepFrames(-1);
-    });
-    m_actions.stepForward = makeAction(tr("Step forward"), {QKeySequence(Qt::CTRL | Qt::Key_Right)}, [this] {
+    }, IconKind::StepBackward);
+    m_actions.stepForward = makeAction(playGroup, tr("Step forward"), {QKeySequence(Qt::CTRL | Qt::Key_Right)}, [this] {
         m_playback.stop();
         m_editor.stepFrames(1);
-    });
-    m_actions.previousClip->setIcon(style()->standardIcon(QStyle::SP_MediaSkipBackward));
-    m_actions.stepBackward->setIcon(style()->standardIcon(QStyle::SP_MediaSeekBackward));
-    m_actions.stepForward->setIcon(style()->standardIcon(QStyle::SP_MediaSeekForward));
-    m_actions.nextClip->setIcon(style()->standardIcon(QStyle::SP_MediaSkipForward));
+    }, IconKind::StepForward);
     play->addActions({m_actions.previousClip, m_actions.nextClip, m_actions.stepBackward, m_actions.stepForward});
     m_preview->setTransportActions(m_actions.previousClip, m_actions.stepBackward, m_actions.playPause,
                                    m_actions.stepForward, m_actions.nextClip);
 
     QMenu* tools = menuBar()->addMenu(tr("&Tools"));
-    tools->addAction(makeDisabledAction(tr("Record the screen"), QKeySequence(Qt::CTRL | Qt::Key_R)));
+    tools->addAction(makeDisabledAction(tr("Record the screen"), QKeySequence(Qt::CTRL | Qt::Key_R), IconKind::Record));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(Icons::icon(IconKind::Keyboard), tr("&Keyboard shortcuts..."), this, [this] {
+        ShortcutsDialog(shortcutGroups(), this).exec();
+    });
+    help->addSeparator();
     help->addAction(tr("About Clipforge"), this, [this] {
         QMessageBox::about(this, tr("About Clipforge"), tr("Clipforge %1\nScreen recording and video editing.")
                                                              .arg(QApplication::applicationVersion()));
@@ -253,11 +339,22 @@ void MainWindow::createMenus() {
 
 void MainWindow::createToolBar() {
     QToolBar* bar = addToolBar(tr("Main"));
+    bar->setObjectName(QStringLiteral("mainToolBar"));
     bar->setMovable(false);
-    bar->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    bar->addAction(makeDisabledAction(tr("Record the screen"), {}));
+    bar->setIconSize(QSize(20, 20));
+    bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    bar->addAction(makeDisabledAction(tr("Record the screen"), QKeySequence(Qt::CTRL | Qt::Key_R), IconKind::Record));
     bar->addAction(m_actions.importMedia);
     bar->addAction(m_actions.produce);
+    bar->widgetForAction(m_actions.produce)->setObjectName(QStringLiteral("produceButton"));
+
+    auto* spacer = new QWidget(bar);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    bar->addWidget(spacer);
+    auto* shortcuts = new QAction(Icons::icon(IconKind::Keyboard), tr("Shortcuts"), this);
+    shortcuts->setToolTip(tr("Keyboard shortcuts (the same as in Camtasia Studio 8)"));
+    connect(shortcuts, &QAction::triggered, this, [this] { ShortcutsDialog(shortcutGroups(), this).exec(); });
+    bar->addAction(shortcuts);
     for (QWidget* widget : bar->findChildren<QWidget*>()) {
         widget->setFocusPolicy(Qt::NoFocus);
     }
@@ -265,30 +362,318 @@ void MainWindow::createToolBar() {
 
 void MainWindow::createHiddenShortcuts() {
     // Keys of the reference editor that have no menu item (docs/camtasia8-behaviour.md).
+    const QString group = tr("Timeline navigation");
     const auto step = [this](int frames) {
         m_playback.stop();
         m_editor.stepFrames(frames);
     };
-    makeAction(tr("Step backward"), {QKeySequence(Qt::Key_Left)}, [step] { step(-1); });
-    makeAction(tr("Step forward"), {QKeySequence(Qt::Key_Right)}, [step] { step(1); });
-    makeAction(tr("Extend selection left"),
+    makeAction(group, tr("Step backward / rewind (hold)"), {QKeySequence(Qt::Key_Left)}, [step] { step(-1); });
+    makeAction(group, tr("Step forward / fast forward (hold)"), {QKeySequence(Qt::Key_Right)}, [step] { step(1); });
+    makeAction(group, tr("Extend selection left (green handle)"),
                {QKeySequence(Qt::SHIFT | Qt::Key_Left), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Left)},
                [this] { m_editor.extendRange(-1); });
-    makeAction(tr("Extend selection right"),
+    makeAction(group, tr("Extend selection right (red handle)"),
                {QKeySequence(Qt::SHIFT | Qt::Key_Right), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Right)},
                [this] { m_editor.extendRange(1); });
-    makeAction(tr("Select to beginning"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Home)}, [this] { m_editor.jumpToStart(true); });
-    makeAction(tr("Select to end"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_End)}, [this] { m_editor.jumpToEnd(true); });
-    makeAction(tr("Select previous clip"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_Left)},
+    makeAction(group, tr("Select to beginning"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Home)}, [this] { m_editor.jumpToStart(true); });
+    makeAction(group, tr("Select to end"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_End)}, [this] { m_editor.jumpToEnd(true); });
+    makeAction(group, tr("Select previous clip"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_Left)},
                [this] { m_editor.selectAdjacentClip(false); });
-    makeAction(tr("Select next clip"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_Right)},
+    makeAction(group, tr("Select next clip"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_Right)},
                [this] { m_editor.selectAdjacentClip(true); });
-    makeAction(tr("Select all"), {QKeySequence(Qt::CTRL | Qt::Key_A)}, [this] { m_editor.selectAll(); });
-    makeAction(tr("Add callout"), {QKeySequence(Qt::Key_C)}, [this] {
+    makeAction(group, tr("Select all"), {QKeySequence(Qt::CTRL | Qt::Key_A)}, [this] { m_editor.selectAll(); });
+    makeAction(tr("Effects"), tr("Add callout"), {QKeySequence(Qt::Key_C)}, [this] {
         m_tools->showPage(m_callouts);
         m_callouts->addCallout();
     });
 }
+
+QList<ShortcutGroup> MainWindow::shortcutGroups() const {
+    QList<ShortcutGroup> groups;
+    for (const auto& [group, action] : m_shortcutActions) {
+        if (action->shortcuts().isEmpty()) {
+            continue;
+        }
+        auto found = std::find_if(groups.begin(), groups.end(), [&](const ShortcutGroup& g) { return g.title == group; });
+        if (found == groups.end()) {
+            groups.append(ShortcutGroup{group, {}});
+            found = std::prev(groups.end());
+        }
+        found->rows.append({plainText(action->text()), keysText(action->shortcuts())});
+    }
+    groups.append(ShortcutGroup{tr("Mouse on the timeline"),
+                                {{tr("Select a clip / add to the selection"), tr("Click / Ctrl+click, Shift+click")},
+                                 {tr("Move a clip (snaps to edges and the playhead)"), tr("Drag")},
+                                 {tr("Move without snapping"), tr("Ctrl+drag")},
+                                 {tr("Ripple move (later clips follow)"), tr("Shift+drag")},
+                                 {tr("Trim a clip"), tr("Drag its start or end")},
+                                 {tr("Ripple trim"), tr("Shift+drag its start or end")},
+                                 {tr("Playhead selection"), tr("Drag the green / red handle")},
+                                 {tr("Zoom"), tr("Ctrl+mouse wheel")},
+                                 {tr("Scroll sideways"), tr("Shift+mouse wheel")},
+                                 {tr("Add media"), tr("Drag from the Clip Bin or drop files")}}});
+    groups.append(ShortcutGroup{tr("Clip Bin"),
+                                {{tr("Preview a clip"), tr("Double-click")},
+                                 {tr("Add to timeline at playhead, remove, import"), tr("Right-click")},
+                                 {tr("Remove from the Clip Bin"), tr("Delete")}}});
+    return groups;
+}
+
+// Project files -------------------------------------------------------------------------------------------------
+
+bool MainWindow::hasUnsavedChanges() const {
+    return m_editor.revision() != m_savedRevision || m_binRevision != m_savedBinRevision;
+}
+
+void MainWindow::updateTitle() {
+    const QString name = m_projectPath.isEmpty() ? tr("Untitled") : QFileInfo(m_projectPath).completeBaseName();
+    setWindowTitle(tr("%1[*] - Clipforge").arg(name));
+    setWindowModified(hasUnsavedChanges());
+}
+
+void MainWindow::newProject() {
+    m_playback.stop();
+    m_source.reset();
+    m_clipBin->clear();
+    m_editor.loadTimeline(Timeline());
+    m_projectPath.clear();
+    m_savedRevision = m_editor.revision();
+    m_savedBinRevision = m_binRevision;
+    updateTitle();
+}
+
+QString MainWindow::openProject(const QString& path) {
+    QString error;
+    const std::optional<ProjectData> project = ProjectFile::load(path, error);
+    if (!project) {
+        return error;
+    }
+    m_playback.stop();
+    m_source.reset();
+    m_clipBin->clear();
+    QStringList missing;
+    for (const QString& media : project->clipBin) {
+        const ProbeResult probed = m_probe.probe(media);
+        if (probed.ok()) {
+            m_clipBin->addMedia(*probed.info);
+        } else {
+            missing.append(QDir::toNativeSeparators(media));
+        }
+    }
+    m_editor.loadTimeline(project->timeline);
+    m_projectPath = path;
+    m_savedRevision = m_editor.revision();
+    m_savedBinRevision = m_binRevision;
+    updateTitle();
+    m_timelinePanel->zoomToFit();
+    if (!missing.isEmpty()) {
+        return tr("These media files are missing:\n%1").arg(missing.join(QLatin1Char('\n')));
+    }
+    statusBar()->showMessage(tr("Opened %1").arg(QDir::toNativeSeparators(path)), kStatusMessageMs);
+    return {};
+}
+
+QString MainWindow::saveProject(const QString& path) {
+    const QString error = ProjectFile::save(path, ProjectData{m_editor.timeline(), m_clipBin->paths()});
+    if (!error.isEmpty()) {
+        return error;
+    }
+    m_projectPath = path;
+    m_savedRevision = m_editor.revision();
+    m_savedBinRevision = m_binRevision;
+    updateTitle();
+    statusBar()->showMessage(tr("Saved %1").arg(QDir::toNativeSeparators(path)), kStatusMessageMs);
+    return {};
+}
+
+bool MainWindow::maybeSave() {
+    if (!hasUnsavedChanges()) {
+        return true;
+    }
+    const QString name = m_projectPath.isEmpty() ? tr("Untitled") : QFileInfo(m_projectPath).fileName();
+    const auto answer = QMessageBox::question(this, tr("Clipforge"), tr("Save changes to %1?").arg(name),
+                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Save) {
+        return saveProjectCommand();
+    }
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::newProjectCommand() {
+    if (maybeSave()) {
+        newProject();
+    }
+}
+
+void MainWindow::openProjectCommand() {
+    if (!maybeSave()) {
+        return;
+    }
+    const QString path = QFileDialog::getOpenFileName(this, tr("Open project"), QFileInfo(m_projectPath).absolutePath(),
+                                                      tr("Clipforge projects (*.%1)").arg(QLatin1String(ProjectFile::kExtension)));
+    if (path.isEmpty()) {
+        return;
+    }
+    const QString error = openProject(path);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, tr("Open project"), error);
+    }
+}
+
+bool MainWindow::saveProjectCommand() {
+    if (m_projectPath.isEmpty()) {
+        return saveProjectAsCommand();
+    }
+    const QString error = saveProject(m_projectPath);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, tr("Save project"), error);
+        return false;
+    }
+    return true;
+}
+
+bool MainWindow::saveProjectAsCommand() {
+    const QString folder = m_projectPath.isEmpty()
+                               ? QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).filePath(QStringLiteral("Clipforge"))
+                               : QFileInfo(m_projectPath).absolutePath();
+    QDir().mkpath(folder);
+    QString path = QFileDialog::getSaveFileName(this, tr("Save project as"),
+                                                QDir(folder).filePath(QFileInfo(m_projectPath).fileName().isEmpty()
+                                                                          ? tr("Untitled.cfproj")
+                                                                          : QFileInfo(m_projectPath).fileName()),
+                                                tr("Clipforge projects (*.%1)").arg(QLatin1String(ProjectFile::kExtension)));
+    if (path.isEmpty()) {
+        return false;
+    }
+    if (!isProjectFile(path)) {
+        path += QStringLiteral(".") + QLatin1String(ProjectFile::kExtension);
+    }
+    const QString error = saveProject(path);
+    if (!error.isEmpty()) {
+        QMessageBox::warning(this, tr("Save project"), error);
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (maybeSave()) {
+        event->accept();
+    } else {
+        event->ignore();
+    }
+}
+
+// Media ---------------------------------------------------------------------------------------------------------
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
+    if (!localFiles(event->mimeData()).isEmpty()) {
+        event->acceptProposedAction();
+    }
+}
+
+void MainWindow::dropEvent(QDropEvent* event) {
+    const QStringList files = localFiles(event->mimeData());
+    if (!files.isEmpty()) {
+        event->acceptProposedAction();
+        importFiles(files);
+    }
+}
+
+void MainWindow::importMedia() {
+    importFiles(QFileDialog::getOpenFileNames(this, tr("Import media"), {}, kMediaFilter));
+}
+
+void MainWindow::importFiles(const QStringList& paths) {
+    QStringList errors;
+    int imported = 0;
+    for (const QString& path : paths) {
+        if (isProjectFile(path)) {
+            if (maybeSave()) {
+                const QString error = openProject(path);
+                if (!error.isEmpty()) {
+                    errors << error;
+                }
+            }
+            continue;
+        }
+        const ProbeResult result = m_probe.probe(path);
+        if (result.ok()) {
+            m_clipBin->addMedia(*result.info);
+            ++imported;
+        } else {
+            errors << result.error;
+        }
+    }
+    if (imported > 0) {
+        m_tools->showPage(m_clipBin);
+        statusBar()->showMessage(tr("Imported %n file(s) into the Clip Bin", nullptr, imported), kStatusMessageMs);
+    }
+    if (!errors.isEmpty()) {
+        QMessageBox::warning(this, tr("Import media"), errors.join(QLatin1Char('\n')));
+    }
+}
+
+void MainWindow::addFilesToTimeline(const QStringList& paths, int track, std::int64_t startUs) {
+    importFiles(paths);
+    std::int64_t start = startUs;
+    for (const QString& path : paths) {
+        if (const MediaInfo* media = m_clipBin->mediaFor(path)) {
+            const ClipId id = m_editor.addMedia(*media, track, start);
+            start = m_editor.timeline().clip(id)->endUs();
+            track = m_editor.timeline().trackOf(id);
+        }
+    }
+}
+
+void MainWindow::removeUnusedMedia() {
+    QStringList unused;
+    for (const QString& path : m_clipBin->paths()) {
+        const QVector<ClipId> ids = m_editor.timeline().clipIds();
+        const bool used = std::any_of(ids.begin(), ids.end(), [&](ClipId id) { return m_editor.timeline().clip(id)->mediaPath == path; });
+        if (!used) {
+            unused.append(path);
+        }
+    }
+    m_clipBin->removeMedia(unused);
+}
+
+void MainWindow::previewMedia(const MediaInfo& media) {
+    m_playback.stop();
+    SourcePreview source{media, Timeline(), 0};
+    if (media.video) {
+        source.timeline.setCanvasSize({media.video->width, media.video->height});
+    }
+    source.timeline.insertClip(0, TimelineEditor::clipFor(media));
+    m_source = source;
+    statusBar()->showMessage(tr("Previewing %1 from the Clip Bin. Space plays it; click the timeline to go back.")
+                                 .arg(QFileInfo(media.path).fileName()),
+                             kStatusMessageMs);
+    updatePreview();
+}
+
+void MainWindow::leaveMediaPreview() {
+    if (m_source) {
+        m_playback.stop();
+        m_source.reset();
+        updatePreview();
+    }
+}
+
+const Timeline& MainWindow::shownTimeline() const { return m_source ? m_source->timeline : m_editor.timeline(); }
+
+std::int64_t MainWindow::shownPositionUs() const { return m_source ? m_source->positionUs : m_editor.playheadUs(); }
+
+void MainWindow::setShownPosition(std::int64_t positionUs) {
+    if (m_source) {
+        m_source->positionUs = std::clamp<std::int64_t>(positionUs, 0, m_source->timeline.durationUs());
+        updatePreview();
+    } else {
+        m_editor.setPlayhead(positionUs);
+    }
+}
+
+// Produce -------------------------------------------------------------------------------------------------------
 
 void MainWindow::produce() {
     m_playback.stop();
@@ -312,6 +697,7 @@ void MainWindow::produce() {
     progress.setWindowTitle(tr("Produce and share"));
     progress.setWindowModality(Qt::WindowModal);
     progress.setMinimumDuration(0);
+    progress.setMinimumWidth(420);
     progress.setValue(0);
     std::atomic<int> done{0};
     std::atomic<bool> cancelled{false};
@@ -349,46 +735,26 @@ void MainWindow::produce() {
     }
 }
 
-void MainWindow::importMedia() {
-    const QStringList paths = QFileDialog::getOpenFileNames(
-        this, tr("Import media"), {},
-        tr("Media (*.mp4 *.mov *.mkv *.avi *.webm *.wmv *.mp3 *.wav *.m4a *.aac *.flac *.png *.jpg *.jpeg *.bmp "
-           "*.gif);;All files (*)"));
-    importFiles(paths);
-}
-
-void MainWindow::importFiles(const QStringList& paths) {
-    QStringList errors;
-    for (const QString& path : paths) {
-        const ProbeResult result = m_probe.probe(path);
-        if (result.ok()) {
-            m_clipBin->addMedia(*result.info);
-        } else {
-            errors << result.error;
-        }
-    }
-    if (!errors.isEmpty()) {
-        QMessageBox::warning(this, tr("Import media"), errors.join(QLatin1Char('\n')));
-    }
-}
+// Playback and preview ------------------------------------------------------------------------------------------
 
 void MainWindow::playPause() {
     if (m_playback.isPlaying()) {
         m_playback.stop();
         return;
     }
-    const std::int64_t end = m_editor.timeline().durationUs();
-    playFrom(m_editor.playheadUs() >= end ? 0 : m_editor.playheadUs());
+    const std::int64_t end = shownTimeline().durationUs();
+    playFrom(shownPositionUs() >= end ? 0 : shownPositionUs());
 }
 
 void MainWindow::playFrom(std::int64_t positionUs) {
-    const std::int64_t end = m_editor.timeline().durationUs();
+    const Timeline& timeline = shownTimeline();
+    const std::int64_t end = timeline.durationUs();
     if (end <= 0) {
         return;
     }
-    m_editor.setPlayhead(positionUs);
+    setShownPosition(positionUs);
     // The sound card sets the pace when there is one, so the picture stays with the sound.
-    if (m_options.audioOutput && m_audio.start(m_editor.timeline(), positionUs)) {
+    if (m_options.audioOutput && m_audio.start(timeline, positionUs)) {
         m_playback.play(positionUs, end, [this] { return m_audio.playedUs(); });
     } else {
         if (m_options.audioOutput) {
@@ -402,21 +768,22 @@ void MainWindow::stopAndReturn() {
     const bool wasPlaying = m_playback.isPlaying();
     m_playback.stop();
     if (wasPlaying) {
-        m_editor.setPlayhead(m_playback.startedAtUs());
+        setShownPosition(m_playback.startedAtUs());
     }
 }
 
 void MainWindow::onEditorChanged() {
-    m_preview->setDuration(m_editor.timeline().durationUs());
-    m_preview->setPosition(m_editor.playheadUs());
-
+    // Working on the timeline leaves a Clip Bin preview.
+    if (m_source) {
+        m_playback.stop();
+        m_source.reset();
+    }
     const bool hasRange = !m_editor.range().isEmpty();
     const bool hasSelection = hasRange || !m_editor.selection().isEmpty();
     m_actions.undo->setEnabled(m_editor.canUndo());
     m_actions.redo->setEnabled(m_editor.canRedo());
     m_actions.cut->setEnabled(hasSelection);
     m_actions.copy->setEnabled(hasSelection);
-    m_actions.remove->setEnabled(hasSelection);
     m_actions.paste->setEnabled(m_editor.hasClipboard());
 
     for (const ClipId id : m_editor.timeline().clipIds()) {
@@ -424,18 +791,38 @@ void MainWindow::onEditorChanged() {
         if (clip->hasAudio) {
             m_waveforms.request(clip->mediaPath);
         }
+        if (clip->hasVideo) {
+            m_thumbnails.request(clip->mediaPath, clip->mediaDurationUs > 0 ? clip->mediaDurationUs : clip->durationUs);
+        }
     }
-    m_preview->canvas()->setCanvas(m_editor.timeline().canvasSize(), m_editor.timeline().calloutsAt(m_editor.playheadUs()));
+    updatePreview();
+    updateTitle();
+}
+
+void MainWindow::updatePreview() {
+    const Timeline& timeline = shownTimeline();
+    const std::int64_t position = shownPositionUs();
+    m_preview->setDuration(timeline.durationUs());
+    m_preview->setPosition(position);
+    const QSize canvas = timeline.canvasSize();
+    const QString size = canvas.isEmpty() ? tr("No editing dimensions yet") : tr("%1 × %2").arg(canvas.width()).arg(canvas.height());
+    if (m_source) {
+        m_preview->setTitle(tr("Clip Bin preview: %1").arg(QFileInfo(m_source->media.path).fileName()), size);
+    } else {
+        m_preview->setTitle(tr("Timeline"), size);
+    }
+    m_preview->canvas()->setCanvas(canvas, timeline.calloutsAt(position));
     requestPreviewFrame();
 }
 
 void MainWindow::requestPreviewFrame() {
+    const Timeline& timeline = shownTimeline();
     // At the very end of the timeline show the last frame rather than black.
-    const std::int64_t duration = m_editor.timeline().durationUs();
-    const std::int64_t position = duration > 0 ? std::min(m_editor.playheadUs(), duration - 1) : m_editor.playheadUs();
-    const auto shown = m_editor.timeline().videoClipAt(position);
+    const std::int64_t duration = timeline.durationUs();
+    const std::int64_t position = duration > 0 ? std::min(shownPositionUs(), duration - 1) : shownPositionUs();
+    const auto shown = timeline.videoClipAt(position);
     if (!shown) {
-        if (!m_lastRequest.path.isEmpty()) {
+        if (!m_lastRequest.path.isEmpty() || m_preview->canvas()->hasFrame()) {
             m_lastRequest = {};
             m_shownRequestId = ++m_requestId;
             m_preview->canvas()->clear();

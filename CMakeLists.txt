@@ -26,6 +26,7 @@ add_library(clipforge_core STATIC
     src/core/Compositor.cpp
     src/core/EditHistory.cpp
     src/core/Playback.cpp
+    src/core/ProjectFile.cpp
     src/core/Snapping.cpp
     src/core/Timecode.cpp
     src/core/Timeline.cpp
@@ -37,6 +38,7 @@ add_library(clipforge_core STATIC
     src/media/FrameDecoder.cpp
     src/media/FrameRenderer.cpp
     src/media/MediaProbe.cpp
+    src/media/ThumbnailCache.cpp
     src/media/WaveformCache.cpp
 )
 target_include_directories(clipforge_core PUBLIC src)
@@ -48,9 +50,11 @@ add_library(clipforge_ui STATIC
     src/ui/CalloutsPanel.cpp
     src/ui/ClipBinPanel.cpp
     src/ui/FrameView.cpp
+    src/ui/Icons.cpp
     src/ui/MainWindow.cpp
     src/ui/PreviewPanel.cpp
     src/ui/ProduceDialog.cpp
+    src/ui/ShortcutsDialog.cpp
     src/ui/Theme.cpp
     src/ui/TimelinePanel.cpp
     src/ui/TimelineView.cpp
@@ -58,7 +62,16 @@ add_library(clipforge_ui STATIC
 )
 target_link_libraries(clipforge_ui PUBLIC clipforge_core Qt6::Widgets)
 
-qt_add_executable(clipforge WIN32 MACOSX_BUNDLE src/app/main.cpp)
+# The .exe's icon in Explorer comes from assets/clipforge.ico, written by clipforge-icon-export from the icon
+# drawn in code (Icons::appIcon).
+set(CLIPFORGE_APP_SOURCES src/app/main.cpp)
+if(WIN32)
+    list(APPEND CLIPFORGE_APP_SOURCES src/app/clipforge.rc)
+endif()
+qt_add_executable(clipforge WIN32 MACOSX_BUNDLE ${CLIPFORGE_APP_SOURCES})
+
+qt_add_executable(clipforge-icon-export src/app/IconExport.main.cpp)
+target_link_libraries(clipforge-icon-export PRIVATE clipforge_ui)
 target_link_libraries(clipforge PRIVATE clipforge_ui FFmpeg::avutil)
 target_compile_definitions(clipforge PRIVATE CLIPFORGE_VERSION="${PROJECT_VERSION}")
 
@@ -107,9 +120,11 @@ clipforge_add_test(TimelineTest src/core/Timeline.test.cpp)
 clipforge_add_test(TimelineEditorTest src/core/TimelineEditor.test.cpp)
 clipforge_add_test(SnappingTest src/core/Snapping.test.cpp)
 clipforge_add_test(PlaybackTest src/core/Playback.test.cpp)
+clipforge_add_test(ProjectFileTest src/core/ProjectFile.test.cpp)
 clipforge_add_test(MediaProbeTest src/media/MediaProbe.test.cpp)
 clipforge_add_test(FrameDecoderTest src/media/FrameDecoder.test.cpp)
 clipforge_add_test(FrameRendererTest src/media/FrameRenderer.test.cpp)
 clipforge_add_test(AudioDecoderTest src/media/AudioDecoder.test.cpp)
 clipforge_add_test(AudioMixerTest src/media/AudioMixer.test.cpp)
 clipforge_add_test(WaveformCacheTest src/media/WaveformCache.test.cpp)
+clipforge_add_test(ThumbnailCacheTest src/media/ThumbnailCache.test.cpp)

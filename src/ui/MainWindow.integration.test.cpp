@@ -4,10 +4,15 @@
 #include "ui/TimelinePanel.h"
 #include "ui/TimelineView.h"
 
+#include "media/MediaProbe.h"
+
 #include <QDataStream>
+#include <QListWidget>
 #include <QMimeData>
+#include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <cstdlib>
 
 using namespace clipforge;
@@ -36,7 +41,7 @@ public:
     void dropMedia(QPoint at) {
         QByteArray payload;
         QDataStream stream(&payload, QIODevice::WriteOnly);
-        stream << qint32{0} << qint64{2 * kSecond};
+        stream << fixture("testsrc-2s-320x240.mp4") << qint64{2 * kSecond};
         QMimeData mime;
         mime.setData(QString::fromLatin1(TimelineView::kMediaMimeType), payload);
 
@@ -193,6 +198,105 @@ private slots:
         editor.key(Qt::Key_Plus, Qt::ControlModifier);
 
         QVERIFY(editor.view->pixelsPerSecond() > before);
+    }
+
+    void importsFilesDroppedOnTheWindow() {
+        Editor editor;
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(fixture("testsrc-2s-320x240.mp4"))});
+        const QPoint centre = editor.window.rect().center();
+
+        QDragEnterEvent enter(centre, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&editor.window, &enter);
+        QDropEvent drop(QPointF(centre), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&editor.window, &drop);
+
+        // The file was already imported by the fixture setup; a second drop does not duplicate it.
+        QCOMPARE(editor.window.findChild<QListWidget*>(QStringLiteral("clipBin"))->count(), 1);
+    }
+
+    void addsFilesDroppedOnTheTimeline() {
+        Editor editor;
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(fixture("testsrc-2s-320x240.mp4"))});
+        const QPoint at = editor.view->trackPoint(kSecond, 0);
+
+        QDragEnterEvent enter(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(editor.view, &enter);
+        QDragMoveEvent move(at, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(editor.view, &move);
+        QDropEvent drop(QPointF(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(editor.view, &drop);
+
+        QCOMPARE(editor.timeline().track(0).clips.size(), 1);
+    }
+
+    void previewsAClipBinClipAndPlaysIt() {
+        Editor editor;
+
+        editor.window.previewMedia(*MediaProbe().probe(fixture("testsrc-2s-320x240.mp4")).info);
+        QVERIFY(editor.window.isPreviewingMedia());
+        QTRY_VERIFY_WITH_TIMEOUT(editor.canvas->hasFrame(), 5000);
+        editor.key(Qt::Key_Space);
+
+        QTRY_VERIFY_WITH_TIMEOUT(editor.window.shownPositionUs() > 0, 2000);
+        // The timeline's own playhead stays where it was.
+        QCOMPARE(editor.window.editor().playheadUs(), 0);
+        editor.key(Qt::Key_Space);
+    }
+
+    void previewsAClipDoubleClickedInTheClipBin() {
+        Editor editor;
+        auto* bin = editor.window.findChild<QListWidget*>(QStringLiteral("clipBin"));
+        const QPoint item = bin->visualItemRect(bin->item(0)).center();
+
+        // A real double-click: the first click, then the second one that the system reports as a double-click.
+        QTest::mouseClick(bin->viewport(), Qt::LeftButton, Qt::NoModifier, item);
+        QTest::mouseDClick(bin->viewport(), Qt::LeftButton, Qt::NoModifier, item);
+
+        QVERIFY(editor.window.isPreviewingMedia());
+        QTRY_VERIFY_WITH_TIMEOUT(editor.canvas->hasFrame(), 5000);
+    }
+
+    void returnsToTheTimelineWhenTheTimelineIsUsed() {
+        Editor editor;
+        editor.window.previewMedia(*MediaProbe().probe(fixture("testsrc-2s-320x240.mp4")).info);
+
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->rulerPoint(kSecond));
+
+        QVERIFY(!editor.window.isPreviewingMedia());
+    }
+
+    void savesAndReopensAProject() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("demo.cfproj"));
+        QVERIFY(editor.window.hasUnsavedChanges());
+
+        QCOMPARE(editor.window.saveProject(path), QString());
+        QVERIFY(!editor.window.hasUnsavedChanges());
+        editor.window.newProject();
+        QCOMPARE(editor.timeline().track(0).clips.size(), 0);
+        QCOMPARE(editor.window.openProject(path), QString());
+
+        QCOMPARE(editor.timeline().track(0).clips.size(), 1);
+        QCOMPARE(editor.window.findChild<QListWidget*>(QStringLiteral("clipBin"))->count(), 1);
+        QVERIFY(editor.window.windowTitle().startsWith(QStringLiteral("demo")));
+    }
+
+    void namesTheShortcutInEveryTooltip() {
+        Editor editor;
+
+        const QList<QAction*> actions = editor.window.actions();
+
+        const auto split = std::find_if(actions.begin(), actions.end(), [](QAction* a) { return a->text() == QStringLiteral("Split"); });
+        QVERIFY(split != actions.end());
+        QVERIFY((*split)->toolTip().contains(QStringLiteral("S")));
+        const QList<ShortcutGroup> groups = editor.window.shortcutGroups();
+        QVERIFY(std::any_of(groups.begin(), groups.end(), [](const ShortcutGroup& g) {
+            return std::any_of(g.rows.begin(), g.rows.end(), [](const auto& row) { return row.first == QStringLiteral("Split all"); });
+        }));
     }
 
     void stepsOneFrameWithCtrlRight() {

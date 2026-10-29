@@ -10,15 +10,16 @@ ADRs cover.
 
 | Path | What |
 |---|---|
-| `src/core` | `Timeline` (+ `TimelineModels.h`, canvas size, callout clips), `TimelineEditor` (every user action), `EditHistory` (undo), `Playback` (clock), `Compositor` (draws a canvas frame for preview and Produce), `Snapping`, `Timecode`. No FFmpeg, no widgets. |
-| `src/media` | FFmpeg: `MediaProbe`, `FrameDecoder`, `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float, by sample index), `AudioMixer`, `AudioOutput` (QAudioSink, the playback clock), `WaveformCache`, `Exporter` (Produce: compose, encode H.264/AAC, MP4), `Ffmpeg.h` (RAII, internal). Only place with FFmpeg headers (besides `main.cpp` for the log level). |
-| `src/ui` | `MainWindow` (actions/shortcuts, wiring), `TimelinePanel` + `TimelineView` (custom-painted, gestures), `PreviewPanel` + `FrameView`, `ClipBinPanel` (drag source), `CalloutsPanel`, `ProduceDialog`, `ToolPanel`, `Theme`. |
+| `src/core` | `Timeline` (+ `TimelineModels.h`, canvas size, callout clips), `TimelineEditor` (every user action), `EditHistory` (undo), `Playback` (clock), `Compositor` (draws a canvas frame for preview and Produce), `ProjectFile` (*.cfproj JSON), `Snapping`, `Timecode`. No FFmpeg, no widgets. |
+| `src/media` | FFmpeg: `MediaProbe`, `FrameDecoder`, `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float, by sample index), `AudioMixer`, `AudioOutput` (QAudioSink, the playback clock), `WaveformCache`, `ThumbnailCache` (filmstrips), `Exporter` (Produce: compose, encode H.264/AAC, MP4), `Ffmpeg.h` (RAII, internal). Only place with FFmpeg headers (besides `main.cpp` for the log level). |
+| `src/ui` | `MainWindow` (actions/shortcuts with tooltips, projects, Clip Bin preview, wiring), `TimelinePanel` + `TimelineView` (custom-painted, gestures, tooltips), `PreviewPanel` + `FrameView`, `ClipBinPanel` (thumbnail tiles, drops, context menu), `CalloutsPanel`, `ProduceDialog`, `ShortcutsDialog`, `ToolPanel`, `Theme` (`Colors` + style sheet), `Icons` (all icons drawn in code, incl. the app icon). |
 | `src/app/main.cpp` | Composition root; media paths on the command line are imported into the Clip Bin. |
+| `src/app/IconExport.main.cpp` | `clipforge-icon-export <file.ico>`: writes `assets/clipforge.ico` (committed) from `Icons::appIconImage`, for `clipforge.rc`. |
 | `src/**/X.test.cpp` | Qt Test next to the code; `X.integration.test.cpp` drives the real window offscreen. Fixtures in `src/media/fixtures`. |
 | `src/testing/NoErrorDialogs.cpp` | Linked into every test: MSVC Debug error dialogs go to stderr, never to the desktop. |
 | `cmake/FindFFmpeg.cmake` | Finds the prebuilt FFmpeg in `FFMPEG_ROOT`, defines `FFmpeg::<lib>` targets. |
 | `deps/` | Prebuilt Qt and FFmpeg (git-ignored), fetched by `scripts/deps.sh`. |
-| `docs/adr` | 0001 stack, 0002 FFmpeg engine + LGPL, 0003 conventions, 0004 prebuilt deps, 0005 editing model + preview, 0006 audio, 0007 callouts/canvas/Produce. |
+| `docs/adr` | 0001 stack, 0002 FFmpeg engine + LGPL, 0003 conventions, 0004 prebuilt deps, 0005 editing model + preview, 0006 audio, 0007 callouts/canvas/Produce, 0008 projects/look/Clip Bin. |
 
 ## Build and test
 
@@ -54,6 +55,10 @@ cmake --preset windows; cmake --build --preset windows-debug; ctest --preset win
   buttons instead, and kill leftover `clipforge` processes first.
 - **Never make sound on the owner's machine**: the window test runs with `MainWindowOptions{.audioOutput =
   false}`; when checking playback in the real app, use a clip with a silent audio track (ffmpeg `anullsrc`).
+  Never open the owner's own media with sound in the app for checks: a mis-hit posted click once started playing
+  their phone video aloud. Make a silent copy (`-map 0:v -c:v copy` + `anullsrc`) and kill the app afterwards.
+- Posted double-clicks and drags do not reach Qt list views reliably; test them with `QTest` (a click before
+  `mouseDClick`, as a real double-click has).
 - `windeployqt` must run without `--no-network`, or it drops the multimedia plugins (no audio device).
 - winget on this machine needs `--source winget` (the msstore source fails on the intercepted HTTPS).
   Python's pip works (it uses the system store); `aqtinstall` does not understand Qt's current repository
@@ -85,5 +90,10 @@ Use case verified 2026-10-29 in the Release build, driven through the UI and rec
 1080×1920 + callout, cut in half, fractal clip appended, produced to a 19.9 s 1080×1920 H.264 (NVENC) + AAC MP4;
 frames at the cut and the audio of both parts checked with ffmpeg.
 
-Not done: project save/open, audio while scrubbing, volume/Audio tab, clip thumbnails, project save/open, Produce (export), recording,
-extend frame, stitch, markers, Clip Bin preview, the other task tabs. Media probing runs on the UI thread.
+Added 2026-10-29: project files (New/Open/Save/Save as, unsaved-changes prompt), new look (style sheet, drawn
+icons, app icon), Camtasia-like timeline (filmstrips, waveform strip, playhead head with pill handles), tooltips
+with shortcuts and Help › Keyboard Shortcuts, Clip Bin tiles, file drops, context menu and double-click preview.
+15 test executables pass (22 window scenarios). Checked by eye in the Release build with screenshots.
+
+Not done: audio while scrubbing, volume/Audio tab, recording, extend frame, stitch, markers, Library, the other
+task tabs, editing dimensions dialog, macOS icon. Media probing runs on the UI thread.

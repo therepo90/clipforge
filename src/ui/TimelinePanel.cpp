@@ -2,6 +2,7 @@
 
 #include "core/Timecode.h"
 #include "core/TimelineEditor.h"
+#include "ui/Icons.h"
 #include "ui/TimelineView.h"
 
 #include <QAction>
@@ -47,23 +48,41 @@ TimelinePanel::TimelinePanel(TimelineEditor& editor, QWidget* parent)
     : QWidget(parent), m_editor(editor), m_view(new TimelineView(editor)), m_zoom(new QSlider(Qt::Horizontal, this)),
       m_horizontalScroll(new QScrollBar(Qt::Horizontal, this)) {
     m_zoom->setRange(0, kSliderSteps);
-    m_zoom->setFixedWidth(170);
-    m_zoom->setToolTip(tr("Zoom"));
+    m_zoom->setFixedWidth(150);
+    m_zoom->setToolTip(tr("Timeline zoom (Ctrl+Plus / Ctrl+Minus, Ctrl+mouse wheel)"));
     m_zoom->setFocusPolicy(Qt::NoFocus);
 
-    auto* toolbar = new QHBoxLayout;
-    toolbar->setContentsMargins(6, 2, 6, 2);
+    const auto zoomButton = [this](IconKind icon, const QString& toolTip, auto handler) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(QStringLiteral("editButton"));
+        button->setIcon(Icons::icon(icon));
+        button->setIconSize(QSize(16, 16));
+        button->setToolTip(toolTip);
+        button->setFocusPolicy(Qt::NoFocus);
+        connect(button, &QToolButton::clicked, this, handler);
+        return button;
+    };
+
+    auto* toolbarWidget = new QWidget(this);
+    toolbarWidget->setObjectName(QStringLiteral("timelineToolbar"));
+    toolbarWidget->setAttribute(Qt::WA_StyledBackground);
+    auto* toolbar = new QHBoxLayout(toolbarWidget);
+    toolbar->setContentsMargins(10, 4, 10, 4);
     toolbar->setSpacing(4);
+    toolbar->addWidget(zoomButton(IconKind::ZoomOut, tr("Zoom out (Ctrl+Minus)"), [this] { zoomOut(); }));
     toolbar->addWidget(m_zoom);
-    toolbar->addSpacing(16);
+    toolbar->addWidget(zoomButton(IconKind::ZoomIn, tr("Zoom in (Ctrl+Plus)"), [this] { zoomIn(); }));
+    toolbar->addSpacing(18);
     for (int index = 0; index < 6; ++index) {
         auto* button = new QToolButton(this);
-        button->setAutoRaise(true);
+        button->setObjectName(QStringLiteral("editButton"));
+        button->setIconSize(QSize(18, 18));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
         button->setFocusPolicy(Qt::NoFocus);
         m_editButtons.append(button);
         toolbar->addWidget(button);
         if (index == 1) {
-            toolbar->addSpacing(16);
+            toolbar->addSpacing(18);
         }
     }
     toolbar->addStretch();
@@ -78,7 +97,7 @@ TimelinePanel::TimelinePanel(TimelineEditor& editor, QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addLayout(toolbar);
+    layout->addWidget(toolbarWidget);
     layout->addWidget(scrollArea, 1);
     layout->addWidget(m_horizontalScroll);
 
