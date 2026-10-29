@@ -198,6 +198,18 @@ std::optional<ClipAt> Timeline::videoClipAt(std::int64_t positionUs) const {
     return std::nullopt;
 }
 
+QVector<Clip> Timeline::calloutsAt(std::int64_t positionUs) const {
+    QVector<Clip> callouts;
+    for (const Track& track : m_tracks) {
+        for (const Clip& c : track.clips) {
+            if (c.kind == ClipKind::Callout && c.covers(positionUs)) {
+                callouts.append(c);
+            }
+        }
+    }
+    return callouts;
+}
+
 QVector<std::int64_t> Timeline::clipStarts() const {
     QVector<std::int64_t> starts;
     for (const Track& t : m_tracks) {

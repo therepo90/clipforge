@@ -10,15 +10,15 @@ ADRs cover.
 
 | Path | What |
 |---|---|
-| `src/core` | `Timeline` (+ `TimelineModels.h`), `TimelineEditor` (every user action), `EditHistory` (undo), `Playback` (clock), `Snapping`, `Timecode`. No FFmpeg, no widgets. |
-| `src/media` | FFmpeg: `MediaProbe`, `FrameDecoder`, `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float, by sample index), `AudioMixer`, `AudioOutput` (QAudioSink, the playback clock), `WaveformCache`, `Ffmpeg.h` (RAII, internal). Only place with FFmpeg headers (besides `main.cpp` for the log level). |
-| `src/ui` | `MainWindow` (actions/shortcuts, wiring), `TimelinePanel` + `TimelineView` (custom-painted, gestures), `PreviewPanel` + `FrameView`, `ClipBinPanel` (drag source), `ToolPanel`, `Theme`. |
+| `src/core` | `Timeline` (+ `TimelineModels.h`, canvas size, callout clips), `TimelineEditor` (every user action), `EditHistory` (undo), `Playback` (clock), `Compositor` (draws a canvas frame for preview and Produce), `Snapping`, `Timecode`. No FFmpeg, no widgets. |
+| `src/media` | FFmpeg: `MediaProbe`, `FrameDecoder`, `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float, by sample index), `AudioMixer`, `AudioOutput` (QAudioSink, the playback clock), `WaveformCache`, `Exporter` (Produce: compose, encode H.264/AAC, MP4), `Ffmpeg.h` (RAII, internal). Only place with FFmpeg headers (besides `main.cpp` for the log level). |
+| `src/ui` | `MainWindow` (actions/shortcuts, wiring), `TimelinePanel` + `TimelineView` (custom-painted, gestures), `PreviewPanel` + `FrameView`, `ClipBinPanel` (drag source), `CalloutsPanel`, `ProduceDialog`, `ToolPanel`, `Theme`. |
 | `src/app/main.cpp` | Composition root; media paths on the command line are imported into the Clip Bin. |
 | `src/**/X.test.cpp` | Qt Test next to the code; `X.integration.test.cpp` drives the real window offscreen. Fixtures in `src/media/fixtures`. |
 | `src/testing/NoErrorDialogs.cpp` | Linked into every test: MSVC Debug error dialogs go to stderr, never to the desktop. |
 | `cmake/FindFFmpeg.cmake` | Finds the prebuilt FFmpeg in `FFMPEG_ROOT`, defines `FFmpeg::<lib>` targets. |
 | `deps/` | Prebuilt Qt and FFmpeg (git-ignored), fetched by `scripts/deps.sh`. |
-| `docs/adr` | 0001 stack, 0002 FFmpeg engine + LGPL, 0003 conventions, 0004 prebuilt deps, 0005 editing model + preview, 0006 audio. |
+| `docs/adr` | 0001 stack, 0002 FFmpeg engine + LGPL, 0003 conventions, 0004 prebuilt deps, 0005 editing model + preview, 0006 audio, 0007 callouts/canvas/Produce. |
 
 ## Build and test
 
@@ -47,7 +47,11 @@ cmake --preset windows; cmake --build --preset windows-debug; ctest --preset win
 - Synthetic mouse/keyboard input sent from the agent's shell (`SetCursorPos`, `mouse_event`) does **not**
   reach the app on this machine; check UI behaviour with the offscreen integration test instead. What does
   work: `PostMessage` of key and right-click messages to the window (and to its popup menus), and capturing
-  the window with `PrintWindow`. Drag and drop cannot be driven that way.
+  the window with `PrintWindow`. Drag and drop cannot be driven that way. Lessons from recording the demo
+  (`demo/`, git-ignored): find windows by Qt class (main ends in `QWindowIcon`, menus contain `Popup`; the
+  process's "main window" switches to an open menu), post `WM_ACTIVATE` to the main window before keys
+  (shortcuts fire only in the active window), modifiers (Ctrl/Shift) cannot be posted — use menus and toolbar
+  buttons instead, and kill leftover `clipforge` processes first.
 - **Never make sound on the owner's machine**: the window test runs with `MainWindowOptions{.audioOutput =
   false}`; when checking playback in the real app, use a clip with a silent audio track (ffmpeg `anullsrc`).
 - `windeployqt` must run without `--no-network`, or it drops the multimedia plugins (no audio device).
@@ -70,12 +74,16 @@ cmake --preset windows; cmake --build --preset windows-debug; ctest --preset win
 
 Done: import (dialog, command line), Clip Bin drag to timeline and "Add to timeline at playhead", preview of
 the frame under the playhead, playback with sound (all tracks mixed, the sound card is the clock), waveforms on
-clips, selection, move/ripple move with snapping, trim/ripple
+clips, text callouts (Callouts tab, C), Produce and share to MP4 (H.264 + AAC, presets, progress), selection, move/ripple move with snapping, trim/ripple
 trim, split/split all, delete/cut/copy/paste, undo/redo, playhead in/out selection, track lock, zoom
 (Ctrl+Plus/Minus, wheel, fit/max/selection), all playback/navigation keys of the spec.
 Verified: 12 test executables pass (incl. 13 window scenarios offscreen); in the real app a clip added through
 the context menu shows its frame and waveform, and Space plays it with the audio device as the clock (the
 video's burnt-in time matched the playhead). Sound itself was not listened to.
 
-Not done: audio while scrubbing, volume/Audio tab, clip thumbnails, project save/open, Produce (export), recording,
+Use case verified 2026-10-29 in the Release build, driven through the UI and recorded (demo/): phone video
+1080×1920 + callout, cut in half, fractal clip appended, produced to a 19.9 s 1080×1920 H.264 (NVENC) + AAC MP4;
+frames at the cut and the audio of both parts checked with ffmpeg.
+
+Not done: project save/open, audio while scrubbing, volume/Audio tab, clip thumbnails, project save/open, Produce (export), recording,
 extend frame, stitch, markers, Clip Bin preview, the other task tabs. Media probing runs on the UI thread.

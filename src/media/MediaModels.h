@@ -3,6 +3,7 @@
 #include <QImage>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <cstdint>
@@ -55,6 +56,25 @@ struct FrameResult {
 struct Waveform {
     int peaksPerSecond = 0;
     QVector<float> peaks;
+};
+
+struct ExportSettings {
+    QString path;
+    // Even width and height (the H.264 encoders need them).
+    QSize size;
+    int framesPerSecond = 30;
+    // Tried in order; hardware and system encoders first, the software ones as a fallback. All are LGPL-safe
+    // (no x264), see ADR 0002.
+    QStringList videoEncoders{QStringLiteral("h264_nvenc"), QStringLiteral("h264_qsv"), QStringLiteral("h264_amf"),
+                              QStringLiteral("h264_mf"),    QStringLiteral("libopenh264"), QStringLiteral("mpeg4")};
+};
+
+struct ExportResult {
+    QString error;
+    QString videoEncoder;
+    bool cancelled = false;
+
+    bool ok() const { return error.isEmpty() && !cancelled; }
 };
 
 struct FrameRequest {

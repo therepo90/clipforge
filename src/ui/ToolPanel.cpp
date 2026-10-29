@@ -27,6 +27,14 @@ ToolPanel::ToolPanel(QWidget* parent)
     connect(m_buttons, &QButtonGroup::idClicked, m_pages, &QStackedWidget::setCurrentIndex);
 }
 
+void ToolPanel::showPage(QWidget* page) {
+    const int index = m_pages->indexOf(page);
+    if (index >= 0) {
+        m_pages->setCurrentIndex(index);
+        m_buttons->button(index)->setChecked(true);
+    }
+}
+
 void ToolPanel::addPage(const QString& title, QWidget* page) {
     const int index = m_pages->addWidget(page);
 

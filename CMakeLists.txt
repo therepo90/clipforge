@@ -23,6 +23,7 @@ endif()
 
 # Core: project model and media access. No widgets, so tests run without a display.
 add_library(clipforge_core STATIC
+    src/core/Compositor.cpp
     src/core/EditHistory.cpp
     src/core/Playback.cpp
     src/core/Snapping.cpp
@@ -32,6 +33,7 @@ add_library(clipforge_core STATIC
     src/media/AudioDecoder.cpp
     src/media/AudioMixer.cpp
     src/media/AudioOutput.cpp
+    src/media/Exporter.cpp
     src/media/FrameDecoder.cpp
     src/media/FrameRenderer.cpp
     src/media/MediaProbe.cpp
@@ -43,10 +45,12 @@ target_link_libraries(clipforge_core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent Q
     PRIVATE FFmpeg::avformat FFmpeg::avcodec FFmpeg::avutil FFmpeg::swscale FFmpeg::swresample)
 
 add_library(clipforge_ui STATIC
+    src/ui/CalloutsPanel.cpp
     src/ui/ClipBinPanel.cpp
     src/ui/FrameView.cpp
     src/ui/MainWindow.cpp
     src/ui/PreviewPanel.cpp
+    src/ui/ProduceDialog.cpp
     src/ui/Theme.cpp
     src/ui/TimelinePanel.cpp
     src/ui/TimelineView.cpp
@@ -96,6 +100,8 @@ function(clipforge_add_ui_test name source)
 endfunction()
 
 clipforge_add_ui_test(MainWindowIntegrationTest src/ui/MainWindow.integration.test.cpp)
+# Needs a QGuiApplication for text rendering, so it runs like the window test.
+clipforge_add_ui_test(ExporterTest src/media/Exporter.test.cpp)
 clipforge_add_test(TimecodeTest src/core/Timecode.test.cpp)
 clipforge_add_test(TimelineTest src/core/Timeline.test.cpp)
 clipforge_add_test(TimelineEditorTest src/core/TimelineEditor.test.cpp)

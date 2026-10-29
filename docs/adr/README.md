@@ -11,3 +11,4 @@ rewritten; they are marked `Superseded by NNNN` or `Amended by NNNN`.
 | [0004](0004-prebuilt-qt-and-ffmpeg.md) | Prebuilt Qt and FFmpeg binaries instead of vcpkg | Accepted |
 | [0005](0005-editing-model-and-preview.md) | Editing model, undo and preview rendering | Accepted, amended by 0006 |
 | [0006](0006-audio-playback.md) | Audio playback and waveforms | Accepted |
+| [0007](0007-callouts-canvas-and-produce.md) | Callouts, the canvas and Produce | Accepted |

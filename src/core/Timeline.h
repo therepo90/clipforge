@@ -2,6 +2,8 @@
 
 #include "core/TimelineModels.h"
 
+#include <QSize>
+
 #include <optional>
 
 namespace clipforge {
@@ -15,6 +17,11 @@ public:
     static constexpr std::int64_t kDefaultStillDurationUs = 5'000'000;
 
     Timeline();
+
+    // The editing dimensions: the size of the canvas everything is composed on and produced at.
+    // Empty until the first video is added, which then sets it (as the reference editor does).
+    QSize canvasSize() const { return m_canvasSize; }
+    void setCanvasSize(QSize size) { m_canvasSize = size; }
 
     int trackCount() const { return static_cast<int>(m_tracks.size()); }
     const Track& track(int index) const { return m_tracks.at(index); }
@@ -50,6 +57,8 @@ public:
     int trackOf(ClipId id) const;
     QVector<ClipId> clipIds() const;
     std::optional<ClipAt> videoClipAt(std::int64_t positionUs) const;
+    // Callouts visible at a position, bottom track first (drawing order).
+    QVector<Clip> calloutsAt(std::int64_t positionUs) const;
     // Start of every clip, sorted, without duplicates.
     QVector<std::int64_t> clipStarts() const;
     // Start and end of every clip, for snapping.
@@ -63,6 +72,7 @@ private:
 
     QVector<Track> m_tracks;
     ClipId m_nextId = 1;
+    QSize m_canvasSize;
 };
 
 } // namespace clipforge

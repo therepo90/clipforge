@@ -18,6 +18,8 @@ class TimelineEditor final : public QObject {
 public:
     // The editing frame rate: stepping, the ruler and the time display count frames at this rate.
     static constexpr int kFramesPerSecond = 30;
+    // How long a new callout stays on screen (the reference editor's default).
+    static constexpr std::int64_t kDefaultCalloutDurationUs = 5'000'000;
 
     explicit TimelineEditor(QObject* parent = nullptr);
 
@@ -31,6 +33,9 @@ public:
     // track. Returns the new clip's id.
     ClipId addMedia(const MediaInfo& media, int track, std::int64_t startUs);
     ClipId addMediaAtPlayhead(const MediaInfo& media);
+    // A text callout at the playhead (Callouts tab, key C), on the lowest track above Track 1 where it fits.
+    ClipId addCallout(const QString& text);
+    void setCalloutText(ClipId id, const QString& text);
     void addTrack();
     void setTrackLocked(int track, bool locked);
 

@@ -1,7 +1,10 @@
 #include "ui/MainWindow.h"
 
+#include "media/Exporter.h"
 #include "media/FrameRenderer.h"
+#include "ui/CalloutsPanel.h"
 #include "ui/ClipBinPanel.h"
+#include "ui/ProduceDialog.h"
 #include "ui/FrameView.h"
 #include "ui/PreviewPanel.h"
 #include "ui/TimelinePanel.h"
@@ -9,7 +12,13 @@
 #include "ui/ToolPanel.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QEventLoop>
 #include <QFileDialog>
+#include <QFutureWatcher>
+#include <QProgressDialog>
+#include <QTimer>
+#include <QtConcurrent/QtConcurrentRun>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -19,6 +28,7 @@
 #include <QToolBar>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 
 namespace clipforge {
@@ -42,12 +52,16 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     setWindowTitle(tr("Clipforge - Untitled"));
     resize(1600, 900);
 
-    auto* tools = new ToolPanel;
-    tools->addPage(tr("Clip Bin"), m_clipBin);
-    for (const QString& tool : {tr("Library"), tr("Callouts"), tr("Zoom-n-Pan"), tr("Audio"), tr("Transitions"),
-                                tr("Cursor Effects"), tr("Visual Properties"), tr("Voice Narration")}) {
-        tools->addPage(tool, notImplementedPage(tool));
+    m_tools = new ToolPanel;
+    m_callouts = new CalloutsPanel(m_editor);
+    m_tools->addPage(tr("Clip Bin"), m_clipBin);
+    m_tools->addPage(tr("Library"), notImplementedPage(tr("Library")));
+    m_tools->addPage(tr("Callouts"), m_callouts);
+    for (const QString& tool : {tr("Zoom-n-Pan"), tr("Audio"), tr("Transitions"), tr("Cursor Effects"),
+                                tr("Visual Properties"), tr("Voice Narration")}) {
+        m_tools->addPage(tool, notImplementedPage(tool));
     }
+    ToolPanel* tools = m_tools;
 
     auto* top = new QSplitter(Qt::Horizontal);
     top->addWidget(tools);
@@ -136,7 +150,8 @@ void MainWindow::createMenus() {
     file->addSeparator();
     file->addAction(makeDisabledAction(tr("&Save project"), QKeySequence(Qt::CTRL | Qt::Key_S)));
     file->addSeparator();
-    file->addAction(makeDisabledAction(tr("&Produce and share..."), QKeySequence(Qt::CTRL | Qt::Key_P)));
+    m_actions.produce = makeAction(tr("&Produce and share..."), {QKeySequence(Qt::CTRL | Qt::Key_P)}, [this] { produce(); });
+    file->addAction(m_actions.produce);
     file->addSeparator();
     m_actions.importMedia = makeAction(tr("&Import media..."), {QKeySequence(Qt::CTRL | Qt::Key_I)}, [this] { importMedia(); });
     file->addAction(m_actions.importMedia);
@@ -242,7 +257,7 @@ void MainWindow::createToolBar() {
     bar->setToolButtonStyle(Qt::ToolButtonTextOnly);
     bar->addAction(makeDisabledAction(tr("Record the screen"), {}));
     bar->addAction(m_actions.importMedia);
-    bar->addAction(makeDisabledAction(tr("Produce and share"), {}));
+    bar->addAction(m_actions.produce);
     for (QWidget* widget : bar->findChildren<QWidget*>()) {
         widget->setFocusPolicy(Qt::NoFocus);
     }
@@ -269,6 +284,69 @@ void MainWindow::createHiddenShortcuts() {
     makeAction(tr("Select next clip"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_Right)},
                [this] { m_editor.selectAdjacentClip(true); });
     makeAction(tr("Select all"), {QKeySequence(Qt::CTRL | Qt::Key_A)}, [this] { m_editor.selectAll(); });
+    makeAction(tr("Add callout"), {QKeySequence(Qt::Key_C)}, [this] {
+        m_tools->showPage(m_callouts);
+        m_callouts->addCallout();
+    });
+}
+
+void MainWindow::produce() {
+    m_playback.stop();
+    if (m_editor.timeline().durationUs() <= 0) {
+        QMessageBox::information(this, tr("Produce and share"), tr("Add media to the timeline first."));
+        return;
+    }
+    ProduceDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const QSize canvas = m_editor.timeline().canvasSize().isEmpty() ? QSize(1280, 720) : m_editor.timeline().canvasSize();
+    ExportSettings settings;
+    settings.path = dialog.outputPath();
+    settings.size = Exporter::outputSize(canvas, dialog.maxShorterSide());
+    settings.framesPerSecond = TimelineEditor::kFramesPerSecond;
+
+    // The worker renders a copy of the timeline; the dialog polls its progress.
+    constexpr int kSteps = 1000;
+    QProgressDialog progress(tr("Rendering project..."), tr("Cancel"), 0, kSteps, this);
+    progress.setWindowTitle(tr("Produce and share"));
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    progress.setValue(0);
+    std::atomic<int> done{0};
+    std::atomic<bool> cancelled{false};
+    const Timeline snapshot = m_editor.timeline();
+    QFutureWatcher<ExportResult> watcher;
+    QEventLoop loop;
+    QTimer poll;
+    connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
+    connect(&poll, &QTimer::timeout, &progress, [&] { progress.setValue(done.load()); });
+    connect(&progress, &QProgressDialog::canceled, this, [&] { cancelled = true; });
+    watcher.setFuture(QtConcurrent::run([&] {
+        return Exporter::run(snapshot, settings, [&](double fraction) {
+            done = static_cast<int>(fraction * kSteps);
+            return !cancelled.load();
+        });
+    }));
+    poll.start(50);
+    loop.exec();
+    poll.stop();
+    progress.close();
+
+    const ExportResult result = watcher.result();
+    if (result.cancelled) {
+        statusBar()->showMessage(tr("Production cancelled"), kStatusMessageMs);
+    } else if (!result.ok()) {
+        QMessageBox::warning(this, tr("Produce and share"), result.error);
+    } else {
+        statusBar()->showMessage(tr("Produced %1").arg(QDir::toNativeSeparators(settings.path)));
+        QMessageBox::information(this, tr("Production complete"),
+                                 tr("Your video is ready:\n%1\n\n%2×%3, H.264 (%4) + AAC")
+                                     .arg(QDir::toNativeSeparators(settings.path))
+                                     .arg(settings.size.width())
+                                     .arg(settings.size.height())
+                                     .arg(result.videoEncoder));
+    }
 }
 
 void MainWindow::importMedia() {
@@ -347,6 +425,7 @@ void MainWindow::onEditorChanged() {
             m_waveforms.request(clip->mediaPath);
         }
     }
+    m_preview->canvas()->setCanvas(m_editor.timeline().canvasSize(), m_editor.timeline().calloutsAt(m_editor.playheadUs()));
     requestPreviewFrame();
 }
 

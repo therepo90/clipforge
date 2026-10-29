@@ -246,6 +246,44 @@ private slots:
         QCOMPARE(editor.timeline().clip(id)->durationUs, 10 * kSecond);
     }
 
+    void takesTheCanvasSizeFromTheFirstVideo() {
+        TimelineEditor editor;
+        MediaInfo portrait = video(5 * kSecond);
+        portrait.video->width = 1080;
+        portrait.video->height = 1920;
+
+        editor.addMedia(portrait, 0, 0);
+        editor.addMedia(video(5 * kSecond), 0, 5 * kSecond);
+
+        QCOMPARE(editor.timeline().canvasSize(), QSize(1080, 1920));
+    }
+
+    void addsACalloutAboveTheVideoAtThePlayhead() {
+        TimelineEditor editor;
+        editor.addMedia(video(10 * kSecond), 0, 0);
+        editor.setPlayhead(2 * kSecond);
+
+        const ClipId id = editor.addCallout(QStringLiteral("Hello"));
+
+        QCOMPARE(editor.timeline().trackOf(id), 1);
+        QCOMPARE(editor.timeline().clip(id)->startUs, 2 * kSecond);
+        QCOMPARE(editor.timeline().clip(id)->durationUs, TimelineEditor::kDefaultCalloutDurationUs);
+        QCOMPARE(editor.timeline().calloutsAt(3 * kSecond).size(), 1);
+        // The preview still shows the video under the callout.
+        QVERIFY(editor.timeline().videoClipAt(3 * kSecond)->clip.kind == ClipKind::Media);
+    }
+
+    void changesACalloutsTextUndoably() {
+        TimelineEditor editor;
+        const ClipId id = editor.addCallout(QStringLiteral("Hello"));
+
+        editor.setCalloutText(id, QStringLiteral("Bye"));
+        QCOMPARE(editor.timeline().clip(id)->text, QStringLiteral("Bye"));
+
+        editor.undo();
+        QCOMPARE(editor.timeline().clip(id)->text, QStringLiteral("Hello"));
+    }
+
     void announcesChanges() {
         TimelineEditor editor;
         QSignalSpy changed(&editor, &TimelineEditor::changed);

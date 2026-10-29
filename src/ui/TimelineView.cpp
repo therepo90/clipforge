@@ -47,6 +47,7 @@ const QColor kLineColor(0x45, 0x45, 0x48);
 const QColor kTextColor(0xc8, 0xc8, 0xcc);
 const QColor kVideoClipColor(0x4a, 0x7f, 0xb5);
 const QColor kAudioClipColor(0x4f, 0x9a, 0x5a);
+const QColor kCalloutClipColor(0x9a, 0x6a, 0xc8);
 const QColor kSelectedBorderColor(0xff, 0xd2, 0x4a);
 const QColor kRangeColor(0x5b, 0x9b, 0xd5, 0x40);
 const QColor kPlayheadColor(0xd0, 0xd0, 0xd4);
@@ -240,7 +241,7 @@ void TimelineView::paintClip(QPainter& painter, const Clip& clip, int track, std
                      static_cast<double>(durationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
                      kTrackHeight - 2 * kClipInset);
     const bool selected = m_editor.selection().contains(clip.id);
-    QColor fill = clip.hasVideo ? kVideoClipColor : kAudioClipColor;
+    QColor fill = clip.kind == ClipKind::Callout ? kCalloutClipColor : clip.hasVideo ? kVideoClipColor : kAudioClipColor;
     if (selected && !ghost) {
         fill = fill.lighter(125);
     }

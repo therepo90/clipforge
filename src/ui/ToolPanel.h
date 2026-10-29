@@ -16,6 +16,7 @@ public:
 
     // The first page added is the one shown.
     void addPage(const QString& title, QWidget* page);
+    void showPage(QWidget* page);
 
 private:
     QStackedWidget* m_pages = nullptr;

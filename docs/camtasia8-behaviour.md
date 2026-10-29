@@ -17,7 +17,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Import media | Ctrl+I | ✔ |
 | Export audio as | Ctrl+D | ✘ |
 | Export frame as | Ctrl+F | ✘ |
-| Produce and share | Ctrl+P | ✘ |
+| Produce and share | Ctrl+P | ◐ MP4 presets only |
 | Record the screen | Ctrl+R (Tools) | ✘ |
 
 ## Timeline functions (Edit menu)
@@ -42,7 +42,8 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Extend range selection | Shift+Left / Shift+Right | Moves the green (in) / red (out) handle | ✔ |
 | Toggle Clip Bin / Library | Ctrl+B | | ✘ |
 | Extend frame | E (Alt+drag clip end) | Freezes the last frame | ✘ |
-| Callout / Caption / Quiz / Transition / Visual animation / Marker | C / A / Q / T / Z / M | | ✘ |
+| Callout | C | Text callout at the playhead, 5 s | ◐ one text style |
+| Caption / Quiz / Transition / Visual animation / Marker | A / Q / T / Z / M | | ✘ |
 
 ## Playback (Play menu)
 
@@ -90,5 +91,5 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 
 ## Not covered yet
 
-Audio while scrubbing, volume and the Audio tab, thumbnails on clips, saving projects, producing video, recording, the editing
-dimensions dialog shown on the first drop, previewing Clip Bin items, every task tab other than Clip Bin.
+Audio while scrubbing, volume and the Audio tab, thumbnails on clips, saving projects, recording, the editing
+dimensions dialog shown on the first drop (the first video sets the canvas instead), callout shapes and styles, previewing Clip Bin items, every task tab other than Clip Bin.

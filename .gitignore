@@ -1,6 +1,7 @@
 build/
 deps/
 logs/
+demo/
 .vs/
 .idea/
 *.user

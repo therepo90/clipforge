@@ -14,7 +14,9 @@
 
 namespace clipforge {
 
+class CalloutsPanel;
 class ClipBinPanel;
+class ToolPanel;
 class FrameRenderer;
 class PreviewPanel;
 class TimelinePanel;
@@ -41,6 +43,7 @@ public:
 private:
     struct Actions {
         QAction* importMedia = nullptr;
+        QAction* produce = nullptr;
         QAction* undo = nullptr;
         QAction* redo = nullptr;
         QAction* cut = nullptr;
@@ -62,6 +65,8 @@ private:
     void createHiddenShortcuts();
 
     void importMedia();
+    // Produce and share: the wizard, then rendering with a progress dialog.
+    void produce();
     void playPause();
     void playFrom(std::int64_t positionUs);
     void stopAndReturn();
@@ -77,6 +82,8 @@ private:
     AudioOutput m_audio;
     WaveformCache m_waveforms;
     Actions m_actions;
+    ToolPanel* m_tools = nullptr;
+    CalloutsPanel* m_callouts = nullptr;
     ClipBinPanel* m_clipBin = nullptr;
     PreviewPanel* m_preview = nullptr;
     TimelinePanel* m_timelinePanel = nullptr;

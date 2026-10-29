@@ -10,8 +10,17 @@ namespace clipforge {
 
 using ClipId = quint64;
 
+enum class ClipKind {
+    Media,
+    // Text drawn over the video (Camtasia's callouts); has no media file.
+    Callout,
+};
+
 struct Clip {
     ClipId id = 0;
+    ClipKind kind = ClipKind::Media;
+    // The callout's text; empty for media.
+    QString text;
     QString mediaPath;
     QString name;
     // Position and length on the timeline.

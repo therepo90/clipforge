@@ -22,6 +22,9 @@ ClipId TimelineEditor::addMedia(const MediaInfo& media, int track, std::int64_t 
     clip.hasAudio = media.audio.has_value();
 
     Timeline next = m_timeline;
+    if (next.canvasSize().isEmpty() && media.video && media.video->width > 0 && media.video->height > 0) {
+        next.setCanvasSize({media.video->width, media.video->height});
+    }
     if (track < 0 || track >= next.trackCount() || next.track(track).locked) {
         track = next.addTrack();
     }
@@ -35,6 +38,46 @@ ClipId TimelineEditor::addMedia(const MediaInfo& media, int track, std::int64_t 
 }
 
 ClipId TimelineEditor::addMediaAtPlayhead(const MediaInfo& media) { return addMedia(media, 0, m_playheadUs); }
+
+ClipId TimelineEditor::addCallout(const QString& text) {
+    Clip clip;
+    clip.kind = ClipKind::Callout;
+    clip.text = text;
+    clip.name = text;
+    clip.startUs = m_playheadUs;
+    clip.durationUs = kDefaultCalloutDurationUs;
+    clip.hasVideo = false;
+    clip.hasAudio = false;
+
+    Timeline next = m_timeline;
+    ClipId id = 0;
+    for (int track = 1; track < next.trackCount() && id == 0; ++track) {
+        if (!next.track(track).locked) {
+            id = next.insertClip(track, clip);
+        }
+    }
+    if (id == 0) {
+        id = next.insertClip(next.addTrack(), clip);
+    }
+    m_selection = {id};
+    commit(next);
+    return id;
+}
+
+void TimelineEditor::setCalloutText(ClipId id, const QString& text) {
+    const Clip* current = m_timeline.clip(id);
+    if (current == nullptr || current->kind != ClipKind::Callout || current->text == text) {
+        return;
+    }
+    Timeline next = m_timeline;
+    Clip changed = *current;
+    changed.text = text;
+    changed.name = text;
+    const int track = next.trackOf(id);
+    next.removeClip(id);
+    next.placeClip(track, changed);
+    commit(next);
+}
 
 void TimelineEditor::addTrack() {
     Timeline next = m_timeline;
