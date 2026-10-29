@@ -1,0 +1,32 @@
+#include "ui/MainWindow.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QCommandLineParser>
+
+extern "C" {
+#include <libavutil/log.h>
+}
+
+int main(int argc, char* argv[]) {
+    QApplication application(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("Clipforge"));
+    QApplication::setApplicationVersion(QStringLiteral(CLIPFORGE_VERSION));
+
+    // FFmpeg logs every probe to stderr by default; failures are reported through ProbeResult instead.
+    av_log_set_level(AV_LOG_ERROR);
+
+    clipforge::Theme::apply(application);
+
+    QCommandLineParser arguments;
+    arguments.setApplicationDescription(QStringLiteral("Screen recording and video editing."));
+    arguments.addHelpOption();
+    arguments.addPositionalArgument(QStringLiteral("media"), QStringLiteral("Media files to import into the Clip Bin."),
+                                    QStringLiteral("[media...]"));
+    arguments.process(application);
+
+    clipforge::MainWindow window;
+    window.show();
+    window.importFiles(arguments.positionalArguments());
+    return QApplication::exec();
+}

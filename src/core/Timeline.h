@@ -1,0 +1,68 @@
+#pragma once
+
+#include "core/TimelineModels.h"
+
+#include <optional>
+
+namespace clipforge {
+
+// The edit itself: tracks and the clips placed on them. Pure data with checked operations; every operation
+// that would overlap clips or reach outside the media returns false / 0 and changes nothing.
+// Track 0 is the bottom track; higher tracks are drawn above and cover the ones below in the preview.
+class Timeline final {
+public:
+    // Stills (images) have no duration of their own.
+    static constexpr std::int64_t kDefaultStillDurationUs = 5'000'000;
+
+    Timeline();
+
+    int trackCount() const { return static_cast<int>(m_tracks.size()); }
+    const Track& track(int index) const { return m_tracks.at(index); }
+
+    // Adds a track on top; returns its index.
+    int addTrack();
+    void setTrackLocked(int index, bool locked);
+
+    // Whether [startUs, startUs + durationUs) is free on the track (ignoring one clip).
+    bool fits(int track, std::int64_t startUs, std::int64_t durationUs, ClipId ignore = 0) const;
+
+    // Places a new clip and gives it an id; 0 if it does not fit.
+    ClipId insertClip(int track, Clip clip);
+    // Places a clip that already has an id (moves, undo of a removal).
+    bool placeClip(int track, const Clip& clip);
+    bool removeClip(ClipId id);
+    bool moveClip(ClipId id, int track, std::int64_t startUs);
+    // Splits at a position strictly inside the clip; returns the id of the right part, 0 otherwise.
+    ClipId splitClip(ClipId id, std::int64_t atUs);
+    // New timeline bounds of the clip; the source in-point follows the start.
+    bool trimClip(ClipId id, std::int64_t startUs, std::int64_t endUs);
+
+    // Removes what lies in the range on unlocked tracks, cutting clips at its edges. With closeGap, what
+    // follows moves left by the range's length (Cut); without, a gap stays (Delete).
+    void removeRange(TimeRange range, bool closeGap);
+    // The parts of clips inside the range on unlocked tracks, starts relative to the range start.
+    QVector<ClipboardItem> copyRange(TimeRange range) const;
+    // Moves clips of the track that start at or after fromUs; used by ripple edits. False if they would
+    // collide or start before 0.
+    bool shiftClips(int track, std::int64_t fromUs, std::int64_t deltaUs);
+
+    const Clip* clip(ClipId id) const;
+    int trackOf(ClipId id) const;
+    QVector<ClipId> clipIds() const;
+    std::optional<ClipAt> videoClipAt(std::int64_t positionUs) const;
+    // Start of every clip, sorted, without duplicates.
+    QVector<std::int64_t> clipStarts() const;
+    // Start and end of every clip, for snapping.
+    QVector<std::int64_t> clipEdges(ClipId ignore = 0) const;
+    // End of the latest clip on any track.
+    std::int64_t durationUs() const;
+
+private:
+    Clip* find(ClipId id, int* trackIndex = nullptr);
+    void sortTrack(int index);
+
+    QVector<Track> m_tracks;
+    ClipId m_nextId = 1;
+};
+
+} // namespace clipforge

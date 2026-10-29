@@ -1,0 +1,129 @@
+#pragma once
+
+#include "core/TimelineModels.h"
+
+#include <QSet>
+#include <QWidget>
+
+#include <cstdint>
+#include <optional>
+
+class QToolButton;
+
+namespace clipforge {
+
+class TimelineEditor;
+class WaveformCache;
+
+// Draws the ruler with the playhead and its green/red selection handles, the track headers and the clips,
+// and turns mouse gestures into TimelineEditor calls (docs/camtasia8-behaviour.md, "Mouse on the timeline").
+// Track 1 sits at the bottom and new tracks stack above it. Scrolls horizontally through setScrollX so the
+// track headers stay in place.
+class TimelineView final : public QWidget {
+    Q_OBJECT
+
+public:
+    static constexpr const char* kMediaMimeType = "application/x-clipforge-media";
+
+    explicit TimelineView(TimelineEditor& editor, QWidget* parent = nullptr);
+
+    // Waveforms drawn on clips with audio; repaints as they become ready.
+    void setWaveforms(const WaveformCache* waveforms);
+    void setPixelsPerSecond(double pixelsPerSecond);
+    double pixelsPerSecond() const { return m_pixelsPerSecond; }
+    void setScrollX(int scrollX);
+    int scrollX() const { return m_scrollX; }
+
+    // Width of everything right of the headers, and the part of it on screen.
+    int contentWidth() const;
+    int visibleContentWidth() const;
+    // Horizontal position of a time inside the content (0 = time 0).
+    int contentX(std::int64_t positionUs) const;
+    // Widget coordinates of a time on a track's row (middle) and on the ruler; tests aim with these.
+    QPoint trackPoint(std::int64_t positionUs, int track) const;
+    QPoint rulerPoint(std::int64_t positionUs) const;
+
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+signals:
+    void contentWidthChanged();
+    // The user moved the playhead by hand (playback should stop).
+    void userSeeked();
+    void mediaDropped(int mediaIndex, int track, std::int64_t startUs);
+    void zoomRequested(int steps);
+    void scrollRequested(int pixels);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+
+private:
+    enum class DragMode { None, Playhead, RangeIn, RangeOut, Move, TrimStart, TrimEnd };
+
+    void onEditorChanged();
+    void paintRuler(QPainter& painter) const;
+    void paintTracks(QPainter& painter) const;
+    void paintClip(QPainter& painter, const Clip& clip, int track, std::int64_t startUs, std::int64_t durationUs,
+                   bool ghost) const;
+    void paintWaveform(QPainter& painter, const Clip& clip, const QRectF& area) const;
+    void paintPlayhead(QPainter& painter) const;
+    void paintDropGhost(QPainter& painter) const;
+
+    void pressOnClip(QMouseEvent* event, ClipId id, int track);
+    void updateMove(QPointF position, Qt::KeyboardModifiers modifiers);
+    void updateTrim(QPointF position, Qt::KeyboardModifiers modifiers);
+    void updateCursor(QPointF position);
+    void placeAddTrackButton();
+
+    // Hit testing.
+    ClipId clipAt(QPointF position, int* track = nullptr) const;
+    std::optional<ClipEdge> edgeAt(QPointF position, ClipId id) const;
+    QRectF inHandleRect() const;
+    QRectF outHandleRect() const;
+    QRect lockRect(int track) const;
+
+    // Geometry.
+    int trackTop(int index) const;
+    // Track under y; trackCount() for the free space above the top track; -1 for the ruler.
+    int trackAtY(qreal y) const;
+    int requiredHeight() const;
+    qreal xFor(std::int64_t positionUs) const;
+    std::int64_t positionFor(qreal x) const;
+    // Snaps to clip edges (and, with toPlayhead, the playhead and its handles) unless Ctrl is held.
+    std::int64_t snapped(std::int64_t positionUs, const QSet<ClipId>& ignore, Qt::KeyboardModifiers modifiers,
+                         bool toPlayhead = true) const;
+
+    TimelineEditor& m_editor;
+    const WaveformCache* m_waveforms = nullptr;
+    QToolButton* m_addTrackButton = nullptr;
+    double m_pixelsPerSecond = 12.0;
+    int m_scrollX = 0;
+
+    DragMode m_drag = DragMode::None;
+    QPointF m_pressPosition;
+    bool m_dragStarted = false;
+    ClipId m_dragClip = 0;
+    int m_dragTrack = 0;
+    QSet<ClipId> m_dragClips;
+    bool m_selectOnRelease = false;
+    int m_moveTrackDelta = 0;
+    std::int64_t m_moveTimeDelta = 0;
+    bool m_ripple = false;
+    std::int64_t m_trimUs = 0;
+
+    bool m_dropActive = false;
+    int m_dropTrack = 0;
+    std::int64_t m_dropStartUs = 0;
+    std::int64_t m_dropDurationUs = 0;
+};
+
+} // namespace clipforge

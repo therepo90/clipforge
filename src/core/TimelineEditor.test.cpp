@@ -1,0 +1,260 @@
+#include "core/TimelineEditor.h"
+
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace clipforge;
+
+namespace {
+
+constexpr std::int64_t kSecond = 1'000'000;
+
+MediaInfo video(std::int64_t durationUs) {
+    MediaInfo media;
+    media.path = QStringLiteral("C:/media/demo.mp4");
+    media.durationUs = durationUs;
+    media.video = VideoStreamInfo{1280, 720, 30.0, QStringLiteral("h264")};
+    media.audio = AudioStreamInfo{48000, 2, QStringLiteral("aac")};
+    return media;
+}
+
+} // namespace
+
+class TimelineEditorTest : public QObject {
+    Q_OBJECT
+
+private slots:
+    void addsMediaAtThePlayheadAndSelectsIt() {
+        TimelineEditor editor;
+        editor.setPlayhead(2 * kSecond);
+
+        const ClipId id = editor.addMediaAtPlayhead(video(5 * kSecond));
+
+        QCOMPARE(editor.timeline().clip(id)->startUs, 2 * kSecond);
+        QCOMPARE(editor.timeline().clip(id)->name, QStringLiteral("demo"));
+        QVERIFY(editor.selection().contains(id));
+    }
+
+    void putsMediaOnANewTrackWhenTheDropPlaceIsTaken() {
+        TimelineEditor editor;
+        editor.addMedia(video(5 * kSecond), 0, 0);
+
+        const ClipId id = editor.addMedia(video(5 * kSecond), 0, 2 * kSecond);
+
+        QCOMPARE(editor.timeline().trackOf(id), 1);
+    }
+
+    void splitsOnlySelectedClips() {
+        TimelineEditor editor;
+        const ClipId lower = editor.addMedia(video(10 * kSecond), 0, 0);
+        const ClipId upper = editor.addMedia(video(10 * kSecond), 1, 0);
+        editor.selectClip(upper, SelectMode::Replace);
+        editor.setPlayhead(4 * kSecond);
+
+        editor.split();
+
+        QCOMPARE(editor.timeline().track(1).clips.size(), 2);
+        QCOMPARE(editor.timeline().clip(lower)->durationUs, 10 * kSecond);
+    }
+
+    void splitsEveryTrackWhenNothingIsSelected() {
+        TimelineEditor editor;
+        editor.addMedia(video(10 * kSecond), 0, 0);
+        editor.addMedia(video(10 * kSecond), 1, 0);
+        editor.clearSelection();
+        editor.setPlayhead(4 * kSecond);
+
+        editor.split();
+
+        QCOMPARE(editor.timeline().track(0).clips.size(), 2);
+        QCOMPARE(editor.timeline().track(1).clips.size(), 2);
+    }
+
+    void deleteLeavesAGapAndCutClosesIt() {
+        TimelineEditor deleting;
+        deleting.addMedia(video(4 * kSecond), 0, 0);
+        const ClipId deletedNeighbour = deleting.addMedia(video(4 * kSecond), 0, 4 * kSecond);
+        TimelineEditor cutting;
+        const ClipId cut = cutting.addMedia(video(4 * kSecond), 0, 0);
+        const ClipId cutNeighbour = cutting.addMedia(video(4 * kSecond), 0, 4 * kSecond);
+        deleting.selectClip(deleting.timeline().track(0).clips.at(0).id, SelectMode::Replace);
+        cutting.selectClip(cut, SelectMode::Replace);
+
+        deleting.deleteSelection();
+        cutting.cut();
+
+        QCOMPARE(deleting.timeline().clip(deletedNeighbour)->startUs, 4 * kSecond);
+        QCOMPARE(cutting.timeline().clip(cutNeighbour)->startUs, 0);
+    }
+
+    void cutsThePlayheadSelectionAcrossTracks() {
+        TimelineEditor editor;
+        editor.addMedia(video(10 * kSecond), 0, 0);
+        editor.addMedia(video(10 * kSecond), 1, 0);
+        editor.setPlayhead(2 * kSecond);
+        editor.setRangeOut(5 * kSecond);
+
+        editor.cut();
+
+        QCOMPARE(editor.timeline().durationUs(), 7 * kSecond);
+        QCOMPARE(editor.range().isEmpty(), true);
+        QCOMPARE(editor.playheadUs(), 2 * kSecond);
+    }
+
+    void pastesAtThePlayhead() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(3 * kSecond), 0, 0);
+        editor.selectClip(id, SelectMode::Replace);
+        editor.copy();
+        editor.setPlayhead(5 * kSecond);
+
+        editor.paste();
+
+        QCOMPARE(editor.timeline().track(0).clips.size(), 2);
+        QCOMPARE(editor.timeline().track(0).clips.at(1).startUs, 5 * kSecond);
+    }
+
+    void pastesOnANewTrackWhenThePlaceIsTaken() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(3 * kSecond), 0, 0);
+        editor.selectClip(id, SelectMode::Replace);
+        editor.copy();
+        editor.setPlayhead(kSecond);
+
+        editor.paste();
+
+        QCOMPARE(editor.timeline().trackCount(), 2);
+        QCOMPARE(editor.timeline().track(1).clips.at(0).startUs, kSecond);
+    }
+
+    void undoesAndRedoesAnEdit() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(10 * kSecond), 0, 0);
+        editor.selectClip(id, SelectMode::Replace);
+        editor.setPlayhead(4 * kSecond);
+        editor.split();
+
+        editor.undo();
+        QCOMPARE(editor.timeline().track(0).clips.size(), 1);
+
+        editor.redo();
+        QCOMPARE(editor.timeline().track(0).clips.size(), 2);
+    }
+
+    void movesClipsInTimeAndBetweenTracks() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(2 * kSecond), 0, 0);
+        editor.addTrack();
+
+        QVERIFY(editor.moveClips({id}, 1, 3 * kSecond, false));
+
+        QCOMPARE(editor.timeline().trackOf(id), 1);
+        QCOMPARE(editor.timeline().clip(id)->startUs, 3 * kSecond);
+    }
+
+    void refusesAMoveOntoAnotherClip() {
+        TimelineEditor editor;
+        const ClipId first = editor.addMedia(video(2 * kSecond), 0, 0);
+        editor.addMedia(video(2 * kSecond), 0, 4 * kSecond);
+
+        QVERIFY(!editor.moveClips({first}, 0, 3 * kSecond, false));
+        QCOMPARE(editor.timeline().clip(first)->startUs, 0);
+    }
+
+    void checksAMoveWithoutCommittingIt() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(2 * kSecond), 0, 0);
+
+        QVERIFY(editor.moveClips({id}, 0, kSecond, false, false));
+        QCOMPARE(editor.timeline().clip(id)->startUs, 0);
+    }
+
+    void rippleMoveTakesLaterClipsAlong() {
+        TimelineEditor editor;
+        const ClipId first = editor.addMedia(video(2 * kSecond), 0, 0);
+        const ClipId second = editor.addMedia(video(2 * kSecond), 0, 3 * kSecond);
+
+        QVERIFY(editor.moveClips({first}, 0, kSecond, true));
+
+        QCOMPARE(editor.timeline().clip(first)->startUs, kSecond);
+        QCOMPARE(editor.timeline().clip(second)->startUs, 4 * kSecond);
+    }
+
+    void trimsAClipEnd() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(10 * kSecond), 0, 0);
+
+        QVERIFY(editor.trimClip(id, ClipEdge::End, 6 * kSecond, false));
+
+        QCOMPARE(editor.timeline().clip(id)->durationUs, 6 * kSecond);
+    }
+
+    void rippleTrimPullsLaterClipsIn() {
+        TimelineEditor editor;
+        const ClipId first = editor.addMedia(video(10 * kSecond), 0, 0);
+        const ClipId second = editor.addMedia(video(2 * kSecond), 0, 10 * kSecond);
+
+        QVERIFY(editor.trimClip(first, ClipEdge::Start, 3 * kSecond, true));
+
+        QCOMPARE(editor.timeline().clip(first)->startUs, 0);
+        QCOMPARE(editor.timeline().clip(first)->sourceInUs, 3 * kSecond);
+        QCOMPARE(editor.timeline().clip(second)->startUs, 7 * kSecond);
+    }
+
+    void stepsByEditingFrames() {
+        TimelineEditor editor;
+
+        editor.stepFrames(30);
+
+        QCOMPARE(editor.playheadUs(), kSecond);
+    }
+
+    void movesTheInAndOutHandles() {
+        TimelineEditor editor;
+        editor.setPlayhead(kSecond);
+
+        editor.extendRange(-30);
+        editor.extendRange(60);
+
+        QCOMPARE(editor.range().startUs, 0);
+        QCOMPARE(editor.range().endUs, 3 * kSecond);
+    }
+
+    void jumpsBetweenClipStarts() {
+        TimelineEditor editor;
+        editor.addMedia(video(2 * kSecond), 0, 0);
+        editor.addMedia(video(2 * kSecond), 0, 5 * kSecond);
+        editor.setPlayhead(kSecond);
+
+        editor.jumpToAdjacentClip(true, false);
+        QCOMPARE(editor.playheadUs(), 5 * kSecond);
+
+        editor.jumpToAdjacentClip(true, false);
+        QCOMPARE(editor.playheadUs(), 7 * kSecond);
+    }
+
+    void ignoresClipsOnLockedTracks() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(10 * kSecond), 0, 0);
+        editor.setTrackLocked(0, true);
+        editor.setPlayhead(4 * kSecond);
+
+        editor.selectAll();
+        editor.split();
+
+        QVERIFY(editor.selection().isEmpty());
+        QCOMPARE(editor.timeline().clip(id)->durationUs, 10 * kSecond);
+    }
+
+    void announcesChanges() {
+        TimelineEditor editor;
+        QSignalSpy changed(&editor, &TimelineEditor::changed);
+
+        editor.setPlayhead(kSecond);
+
+        QCOMPARE(changed.count(), 1);
+    }
+};
+
+QTEST_GUILESS_MAIN(TimelineEditorTest)
+#include "TimelineEditor.test.moc"

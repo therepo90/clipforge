@@ -1,0 +1,94 @@
+# Reference behaviour: Camtasia Studio 8
+
+The owner wants the editor to behave like Camtasia Studio 8 (Windows), shortcuts included. This file is the
+spec we implement against. Source for the keys: TechSmith, *Camtasia Studio 8.4 Hotkeys Document* (April 2014),
+https://assets.techsmith.com/Docs/pdf-camtasiaStudio/Camtasia_Studio_8.4_Hotkeys.pdf. The table summarises the
+editor part of it; the status column is ours.
+
+Status: ✔ implemented · ◐ partly · ✘ not yet
+
+## Project (File menu)
+
+| Action | Keys | Status |
+|---|---|---|
+| New project | Ctrl+N | ✘ |
+| Open project | Ctrl+O | ✘ |
+| Save project | Ctrl+S | ✘ |
+| Import media | Ctrl+I | ✔ |
+| Export audio as | Ctrl+D | ✘ |
+| Export frame as | Ctrl+F | ✘ |
+| Produce and share | Ctrl+P | ✘ |
+| Record the screen | Ctrl+R (Tools) | ✘ |
+
+## Timeline functions (Edit menu)
+
+| Action | Keys | Behaviour | Status |
+|---|---|---|---|
+| Play/Pause | Space | Plays from the playhead; again pauses | ✔ picture and sound |
+| Stop and return | Ctrl+Alt+Space | Stops, playhead returns to where playback started | ✔ |
+| Delete | Delete | Removes the playhead selection (all unlocked tracks) or the selected clips; **leaves a gap** | ✔ |
+| Cut | Ctrl+X | Like Delete but puts it on the clipboard and **closes the gap** | ✔ |
+| Copy | Ctrl+C | Playhead selection or selected clips to the clipboard | ✔ |
+| Paste | Ctrl+V | At the playhead | ✔ |
+| Undo / Redo | Ctrl+Z / Ctrl+Y | | ✔ |
+| Split | S | Selected clips at the playhead; with nothing selected, all unlocked tracks | ✔ |
+| Split all | Ctrl+Shift+S | All unlocked tracks at the playhead | ✔ |
+| Select all | Ctrl+A | | ✔ |
+| Stitch media | Ctrl+Alt+I | Joins clips cut from the same media | ✘ |
+| Group / Ungroup | Ctrl+G / Ctrl+U | | ✘ |
+| Add to library | Ctrl+Shift+A | | ✘ |
+| Insert time | Right-click › Insert Time | Blank space for the playhead selection across unlocked tracks | ✘ |
+| Insert blank space | Shift+drag clip | | ◐ (ripple move) |
+| Extend range selection | Shift+Left / Shift+Right | Moves the green (in) / red (out) handle | ✔ |
+| Toggle Clip Bin / Library | Ctrl+B | | ✘ |
+| Extend frame | E (Alt+drag clip end) | Freezes the last frame | ✘ |
+| Callout / Caption / Quiz / Transition / Visual animation / Marker | C / A / Q / T / Z / M | | ✘ |
+
+## Playback (Play menu)
+
+| Action | Keys | Status |
+|---|---|---|
+| Play | Ctrl+Space | ✔ |
+| Play from beginning | Ctrl+Shift+Space | ✔ |
+| Jump to beginning / end | Ctrl+Home / Ctrl+End | ✔ |
+| Select to beginning / end | Ctrl+Shift+Home / Ctrl+Shift+End | ✔ |
+| Previous / next clip | Ctrl+Alt+Left / Ctrl+Alt+Right | ✔ |
+| Select previous / next clip | Ctrl+Shift+Alt+Left / Ctrl+Shift+Alt+Right | ✔ |
+| Step backward / forward (one frame) | Ctrl+Left / Ctrl+Right (hold to repeat) | ✔ |
+| Step selection | Ctrl+Shift+Left / Ctrl+Shift+Right | ✔ |
+| Step / rewind / fast forward | Left / Right (hold to repeat) | ✔ |
+
+## Timeline view (View menu)
+
+| Action | Keys | Status |
+|---|---|---|
+| Zoom in / out | Ctrl+Plus / Ctrl+Minus, Ctrl+mouse wheel | ✔ |
+| Zoom to fit | Ctrl+F9 | ✔ |
+| Zoom to max | Ctrl+F11 | ✔ |
+| Zoom to selection | Ctrl+F10 | ✔ |
+| Marker view / Quiz view | Ctrl+M / Ctrl+Q | ✘ |
+| Full screen / quit | Alt+Enter / Esc | ✘ |
+
+## Mouse on the timeline
+
+| Gesture | Behaviour | Status |
+|---|---|---|
+| Click clip | Select it (only it) | ✔ |
+| Ctrl+click / Shift+click | Add to / toggle in the selection | ✔ |
+| Drag clip | Move in time and between tracks; no overlaps | ✔ |
+| Ctrl while dragging | Toggles snapping to clip edges and the playhead | ✔ |
+| Shift+drag clip | Ripple move: later clips on the track move too | ✔ |
+| Drag clip end | Trim in / out, limited by the source media | ✔ |
+| Shift+drag clip end | Ripple trim | ✔ |
+| Alt+drag clip end | Extend frame | ✘ |
+| Drag playhead / click ruler | Move the playhead | ✔ |
+| Drag green / red handle | Playhead selection (in / out point) | ✔ |
+| Shift+drag playhead | Ripple move at playhead | ✘ |
+| Drag from Clip Bin | Adds the clip where it is dropped; above the top track creates a track | ✔ |
+| Right-click Clip Bin item › Add to timeline at playhead | | ✔ |
+| Lock icon on a track | Locked tracks ignore edits | ✔ |
+
+## Not covered yet
+
+Audio while scrubbing, volume and the Audio tab, thumbnails on clips, saving projects, producing video, recording, the editing
+dimensions dialog shown on the first drop, previewing Clip Bin items, every task tab other than Clip Bin.

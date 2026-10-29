@@ -1,0 +1,13 @@
+# Architecture decision records
+
+New decisions: copy `template.md` to `NNNN-kebab-title.md` and add it here. Accepted records are never
+rewritten; they are marked `Superseded by NNNN` or `Amended by NNNN`.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-cpp-and-qt-widgets.md) | C++20 with Qt 6 Widgets, built with CMake and vcpkg | Accepted, amended by 0004 |
+| [0002](0002-own-media-engine-on-ffmpeg.md) | Own media engine on FFmpeg libraries, LGPL build | Accepted, amended by 0004 |
+| [0003](0003-code-and-test-conventions.md) | C++ code and test conventions | Accepted |
+| [0004](0004-prebuilt-qt-and-ffmpeg.md) | Prebuilt Qt and FFmpeg binaries instead of vcpkg | Accepted |
+| [0005](0005-editing-model-and-preview.md) | Editing model, undo and preview rendering | Accepted, amended by 0006 |
+| [0006](0006-audio-playback.md) | Audio playback and waveforms | Accepted |

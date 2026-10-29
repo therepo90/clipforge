@@ -1,0 +1,94 @@
+#pragma once
+
+#include "core/EditHistory.h"
+#include "core/Timeline.h"
+#include "media/MediaModels.h"
+
+#include <QObject>
+#include <QSet>
+
+namespace clipforge {
+
+// Everything the user does to the timeline, with the rules of the reference editor (docs/camtasia8-behaviour.md):
+// selection, the playhead and its in/out selection, clipboard, undo. Widgets call these methods and repaint
+// on changed().
+class TimelineEditor final : public QObject {
+    Q_OBJECT
+
+public:
+    // The editing frame rate: stepping, the ruler and the time display count frames at this rate.
+    static constexpr int kFramesPerSecond = 30;
+
+    explicit TimelineEditor(QObject* parent = nullptr);
+
+    const Timeline& timeline() const { return m_timeline; }
+    const QSet<ClipId>& selection() const { return m_selection; }
+    std::int64_t playheadUs() const { return m_playheadUs; }
+    // The playhead selection between the green (in) and red (out) handles; empty when they meet.
+    TimeRange range() const { return {m_inUs, m_outUs}; }
+
+    // Media. track == trackCount() adds a track on top; if the clip does not fit there, it goes on a new top
+    // track. Returns the new clip's id.
+    ClipId addMedia(const MediaInfo& media, int track, std::int64_t startUs);
+    ClipId addMediaAtPlayhead(const MediaInfo& media);
+    void addTrack();
+    void setTrackLocked(int track, bool locked);
+
+    // Selection.
+    void selectClip(ClipId id, SelectMode mode);
+    void clearSelection();
+    void selectAll();
+    void selectAdjacentClip(bool next);
+
+    // Playhead.
+    void setPlayhead(std::int64_t positionUs);
+    void setRangeIn(std::int64_t positionUs);
+    void setRangeOut(std::int64_t positionUs);
+    void stepFrames(int frames);
+    // Shift+arrows: moves the in handle (frames < 0) left or the out handle (frames > 0) right, and back.
+    void extendRange(int frames);
+    void jumpToStart(bool select);
+    void jumpToEnd(bool select);
+    void jumpToAdjacentClip(bool next, bool select);
+
+    // Edits.
+    void split();
+    void splitAll();
+    void deleteSelection();
+    void cut();
+    void copy();
+    void paste();
+    // Moves clips by whole tracks and time. With ripple, later clips on their tracks move along.
+    // With commit == false only checks whether the move is possible.
+    bool moveClips(const QSet<ClipId>& ids, int trackDelta, std::int64_t timeDeltaUs, bool ripple, bool commit = true);
+    // Drags one edge of a clip to positionUs. With ripple, later clips on the track follow the change.
+    bool trimClip(ClipId id, ClipEdge edge, std::int64_t positionUs, bool ripple, bool commit = true);
+
+    void undo();
+    void redo();
+    bool canUndo() const { return m_history.canUndo(); }
+    bool canRedo() const { return m_history.canRedo(); }
+    bool hasClipboard() const { return !m_clipboard.isEmpty(); }
+
+signals:
+    void changed();
+
+private:
+    // Records the current state for undo, then switches to next.
+    void commit(const Timeline& next);
+    void pruneSelection();
+    std::int64_t frameStepUs(std::int64_t fromUs, int frames) const;
+    QVector<ClipboardItem> selectedClips() const;
+    void splitTracks(bool onlySelected);
+    bool isLocked(ClipId id) const;
+
+    Timeline m_timeline;
+    EditHistory m_history;
+    QSet<ClipId> m_selection;
+    QVector<ClipboardItem> m_clipboard;
+    std::int64_t m_playheadUs = 0;
+    std::int64_t m_inUs = 0;
+    std::int64_t m_outUs = 0;
+};
+
+} // namespace clipforge

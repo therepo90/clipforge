@@ -1,0 +1,418 @@
+#include "core/TimelineEditor.h"
+
+#include "core/Timecode.h"
+
+#include <QFileInfo>
+#include <QMap>
+
+#include <algorithm>
+
+namespace clipforge {
+
+TimelineEditor::TimelineEditor(QObject* parent) : QObject(parent) {}
+
+ClipId TimelineEditor::addMedia(const MediaInfo& media, int track, std::int64_t startUs) {
+    Clip clip;
+    clip.mediaPath = media.path;
+    clip.name = QFileInfo(media.path).completeBaseName();
+    clip.startUs = std::max<std::int64_t>(startUs, 0);
+    clip.durationUs = media.durationUs > 0 ? media.durationUs : Timeline::kDefaultStillDurationUs;
+    clip.mediaDurationUs = media.durationUs;
+    clip.hasVideo = media.video.has_value();
+    clip.hasAudio = media.audio.has_value();
+
+    Timeline next = m_timeline;
+    if (track < 0 || track >= next.trackCount() || next.track(track).locked) {
+        track = next.addTrack();
+    }
+    ClipId id = next.insertClip(track, clip);
+    if (id == 0) {
+        id = next.insertClip(next.addTrack(), clip);
+    }
+    m_selection = {id};
+    commit(next);
+    return id;
+}
+
+ClipId TimelineEditor::addMediaAtPlayhead(const MediaInfo& media) { return addMedia(media, 0, m_playheadUs); }
+
+void TimelineEditor::addTrack() {
+    Timeline next = m_timeline;
+    next.addTrack();
+    commit(next);
+}
+
+void TimelineEditor::setTrackLocked(int track, bool locked) {
+    // Locking is a view setting in the reference editor, not an edit, so it bypasses undo.
+    m_timeline.setTrackLocked(track, locked);
+    pruneSelection();
+    emit changed();
+}
+
+void TimelineEditor::selectClip(ClipId id, SelectMode mode) {
+    if (isLocked(id)) {
+        return;
+    }
+    switch (mode) {
+    case SelectMode::Replace:
+        m_selection = {id};
+        break;
+    case SelectMode::Add:
+        m_selection.insert(id);
+        break;
+    case SelectMode::Toggle:
+        if (!m_selection.remove(id)) {
+            m_selection.insert(id);
+        }
+        break;
+    }
+    emit changed();
+}
+
+void TimelineEditor::clearSelection() {
+    m_selection.clear();
+    emit changed();
+}
+
+void TimelineEditor::selectAll() {
+    m_selection.clear();
+    for (const ClipId id : m_timeline.clipIds()) {
+        if (!isLocked(id)) {
+            m_selection.insert(id);
+        }
+    }
+    emit changed();
+}
+
+void TimelineEditor::selectAdjacentClip(bool next) {
+    QVector<const Clip*> clips;
+    for (const ClipId id : m_timeline.clipIds()) {
+        if (!isLocked(id)) {
+            clips.append(m_timeline.clip(id));
+        }
+    }
+    std::sort(clips.begin(), clips.end(), [](const Clip* a, const Clip* b) { return a->startUs < b->startUs; });
+    const Clip* target = nullptr;
+    if (next) {
+        const auto found = std::find_if(clips.begin(), clips.end(), [this](const Clip* c) { return c->startUs > m_playheadUs; });
+        target = found == clips.end() ? nullptr : *found;
+    } else {
+        const auto found = std::find_if(clips.rbegin(), clips.rend(), [this](const Clip* c) { return c->startUs < m_playheadUs; });
+        target = found == clips.rend() ? nullptr : *found;
+    }
+    if (target != nullptr) {
+        m_selection = {target->id};
+        setPlayhead(target->startUs);
+    }
+}
+
+void TimelineEditor::setPlayhead(std::int64_t positionUs) {
+    m_playheadUs = std::max<std::int64_t>(positionUs, 0);
+    m_inUs = m_outUs = m_playheadUs;
+    emit changed();
+}
+
+void TimelineEditor::setRangeIn(std::int64_t positionUs) {
+    m_inUs = std::min(std::max<std::int64_t>(positionUs, 0), m_outUs);
+    m_playheadUs = m_inUs;
+    emit changed();
+}
+
+void TimelineEditor::setRangeOut(std::int64_t positionUs) {
+    m_outUs = std::max(positionUs, m_inUs);
+    m_playheadUs = m_outUs;
+    emit changed();
+}
+
+void TimelineEditor::stepFrames(int frames) { setPlayhead(frameStepUs(m_playheadUs, frames)); }
+
+void TimelineEditor::extendRange(int frames) {
+    if (frames < 0) {
+        setRangeIn(frameStepUs(m_inUs, frames));
+    } else {
+        setRangeOut(frameStepUs(m_outUs, frames));
+    }
+}
+
+void TimelineEditor::jumpToStart(bool select) {
+    if (select) {
+        m_outUs = std::max(m_outUs, m_playheadUs);
+        m_inUs = 0;
+        m_playheadUs = 0;
+        emit changed();
+    } else {
+        setPlayhead(0);
+    }
+}
+
+void TimelineEditor::jumpToEnd(bool select) {
+    const std::int64_t end = m_timeline.durationUs();
+    if (select) {
+        m_inUs = std::min(m_inUs, end);
+        m_outUs = end;
+        m_playheadUs = end;
+        emit changed();
+    } else {
+        setPlayhead(end);
+    }
+}
+
+void TimelineEditor::jumpToAdjacentClip(bool next, bool select) {
+    QVector<std::int64_t> points = m_timeline.clipStarts();
+    points.append(m_timeline.durationUs());
+    std::int64_t target = next ? m_timeline.durationUs() : 0;
+    if (next) {
+        const auto found = std::find_if(points.begin(), points.end(), [this](std::int64_t p) { return p > m_playheadUs; });
+        target = found == points.end() ? target : *found;
+    } else {
+        const auto found = std::find_if(points.rbegin(), points.rend(), [this](std::int64_t p) { return p < m_playheadUs; });
+        target = found == points.rend() ? target : *found;
+    }
+    if (select) {
+        m_inUs = std::min(m_inUs, target);
+        m_outUs = std::max(m_outUs, target);
+        m_playheadUs = target;
+        emit changed();
+    } else {
+        setPlayhead(target);
+    }
+}
+
+void TimelineEditor::split() { splitTracks(!m_selection.isEmpty()); }
+
+void TimelineEditor::splitAll() { splitTracks(false); }
+
+void TimelineEditor::splitTracks(bool onlySelected) {
+    Timeline next = m_timeline;
+    bool changedAny = false;
+    for (const ClipId id : m_timeline.clipIds()) {
+        if (isLocked(id) || (onlySelected && !m_selection.contains(id))) {
+            continue;
+        }
+        changedAny = next.splitClip(id, m_playheadUs) != 0 || changedAny;
+    }
+    if (changedAny) {
+        commit(next);
+    }
+}
+
+void TimelineEditor::deleteSelection() {
+    Timeline next = m_timeline;
+    if (!range().isEmpty()) {
+        next.removeRange(range(), false);
+        m_outUs = m_playheadUs = m_inUs;
+    } else if (!m_selection.isEmpty()) {
+        for (const ClipId id : m_selection) {
+            next.removeClip(id);
+        }
+    } else {
+        return;
+    }
+    commit(next);
+}
+
+void TimelineEditor::cut() {
+    copy();
+    Timeline next = m_timeline;
+    if (!range().isEmpty()) {
+        next.removeRange(range(), true);
+        m_outUs = m_playheadUs = m_inUs;
+    } else if (!m_selection.isEmpty()) {
+        // Latest first, so closing one gap never moves a clip that is still to be removed.
+        QVector<Clip> removed;
+        for (const ClipId id : m_selection) {
+            removed.append(*m_timeline.clip(id));
+        }
+        std::sort(removed.begin(), removed.end(), [](const Clip& a, const Clip& b) { return a.startUs > b.startUs; });
+        for (const Clip& c : removed) {
+            const int track = next.trackOf(c.id);
+            next.removeClip(c.id);
+            next.shiftClips(track, c.endUs(), -c.durationUs);
+        }
+    } else {
+        return;
+    }
+    commit(next);
+}
+
+void TimelineEditor::copy() {
+    const QVector<ClipboardItem> items = range().isEmpty() ? selectedClips() : m_timeline.copyRange(range());
+    if (!items.isEmpty()) {
+        m_clipboard = items;
+        emit changed();
+    }
+}
+
+void TimelineEditor::paste() {
+    if (m_clipboard.isEmpty()) {
+        return;
+    }
+    Timeline next = m_timeline;
+    const bool fitsInPlace = std::all_of(m_clipboard.begin(), m_clipboard.end(), [&](const ClipboardItem& item) {
+        return item.track < next.trackCount() && !next.track(item.track).locked &&
+               next.fits(item.track, m_playheadUs + item.clip.startUs, item.clip.durationUs);
+    });
+    // Where the content does not fit, it goes on new tracks on top, keeping the tracks' order.
+    QMap<int, int> targetTrack;
+    for (const ClipboardItem& item : m_clipboard) {
+        targetTrack.insert(item.track, item.track);
+    }
+    if (!fitsInPlace) {
+        for (auto it = targetTrack.begin(); it != targetTrack.end(); ++it) {
+            it.value() = next.addTrack();
+        }
+    }
+    QSet<ClipId> pasted;
+    for (const ClipboardItem& item : m_clipboard) {
+        Clip clip = item.clip;
+        clip.startUs += m_playheadUs;
+        pasted.insert(next.insertClip(targetTrack.value(item.track), clip));
+    }
+    pasted.remove(0);
+    m_selection = pasted;
+    commit(next);
+}
+
+bool TimelineEditor::moveClips(const QSet<ClipId>& ids, int trackDelta, std::int64_t timeDeltaUs, bool ripple,
+                               bool commitMove) {
+    if (ids.isEmpty()) {
+        return false;
+    }
+    QSet<ClipId> moving = ids;
+    if (ripple) {
+        // Everything after the earliest moved clip on each track moves along.
+        QMap<int, std::int64_t> earliest;
+        for (const ClipId id : ids) {
+            const int track = m_timeline.trackOf(id);
+            const std::int64_t start = m_timeline.clip(id)->startUs;
+            earliest.insert(track, earliest.contains(track) ? std::min(earliest.value(track), start) : start);
+        }
+        for (auto it = earliest.begin(); it != earliest.end(); ++it) {
+            for (const Clip& c : m_timeline.track(it.key()).clips) {
+                if (c.startUs >= it.value()) {
+                    moving.insert(c.id);
+                }
+            }
+        }
+    }
+
+    Timeline next = m_timeline;
+    QVector<QPair<int, Clip>> placed;
+    for (const ClipId id : moving) {
+        const Clip* c = m_timeline.clip(id);
+        const int from = m_timeline.trackOf(id);
+        const int to = from + trackDelta;
+        if (c == nullptr || m_timeline.track(from).locked || to < 0 || to >= m_timeline.trackCount() ||
+            m_timeline.track(to).locked) {
+            return false;
+        }
+        Clip moved = *c;
+        moved.startUs += timeDeltaUs;
+        placed.append({to, moved});
+        next.removeClip(id);
+    }
+    for (const auto& [track, clip] : placed) {
+        if (!next.placeClip(track, clip)) {
+            return false;
+        }
+    }
+    if (commitMove && (trackDelta != 0 || timeDeltaUs != 0)) {
+        commit(next);
+    }
+    return true;
+}
+
+bool TimelineEditor::trimClip(ClipId id, ClipEdge edge, std::int64_t positionUs, bool ripple, bool commitTrim) {
+    const Clip* current = m_timeline.clip(id);
+    if (current == nullptr || isLocked(id)) {
+        return false;
+    }
+    Timeline next = m_timeline;
+    if (!ripple) {
+        const bool ok = edge == ClipEdge::Start ? next.trimClip(id, positionUs, current->endUs())
+                                                : next.trimClip(id, current->startUs, positionUs);
+        if (!ok) {
+            return false;
+        }
+    } else {
+        // The clip keeps its start; its length changes and later clips on the track follow the change.
+        Clip trimmed = *current;
+        std::int64_t lengthChange = 0;
+        if (edge == ClipEdge::Start) {
+            const std::int64_t delta = positionUs - current->startUs;
+            trimmed.sourceInUs += delta;
+            lengthChange = -delta;
+        } else {
+            lengthChange = positionUs - current->endUs();
+        }
+        trimmed.durationUs += lengthChange;
+        const bool exceedsMedia =
+            trimmed.mediaDurationUs > 0 && trimmed.sourceInUs + trimmed.durationUs > trimmed.mediaDurationUs;
+        if (trimmed.sourceInUs < 0 || trimmed.durationUs <= 0 || exceedsMedia) {
+            return false;
+        }
+        const int track = next.trackOf(id);
+        next.removeClip(id);
+        if (!next.shiftClips(track, current->endUs(), lengthChange) || !next.placeClip(track, trimmed)) {
+            return false;
+        }
+    }
+    if (commitTrim) {
+        commit(next);
+    }
+    return true;
+}
+
+void TimelineEditor::undo() {
+    if (auto previous = m_history.undo(m_timeline)) {
+        m_timeline = std::move(*previous);
+        pruneSelection();
+        emit changed();
+    }
+}
+
+void TimelineEditor::redo() {
+    if (auto following = m_history.redo(m_timeline)) {
+        m_timeline = std::move(*following);
+        pruneSelection();
+        emit changed();
+    }
+}
+
+void TimelineEditor::commit(const Timeline& next) {
+    m_history.record(m_timeline);
+    m_timeline = next;
+    pruneSelection();
+    emit changed();
+}
+
+void TimelineEditor::pruneSelection() {
+    for (auto it = m_selection.begin(); it != m_selection.end();) {
+        it = m_timeline.clip(*it) == nullptr || isLocked(*it) ? m_selection.erase(it) : std::next(it);
+    }
+}
+
+std::int64_t TimelineEditor::frameStepUs(std::int64_t fromUs, int frames) const {
+    return Timecode::frameStart(Timecode::frameAt(fromUs, kFramesPerSecond) + frames, kFramesPerSecond);
+}
+
+QVector<ClipboardItem> TimelineEditor::selectedClips() const {
+    QVector<ClipboardItem> items;
+    std::int64_t anchor = -1;
+    for (const ClipId id : m_selection) {
+        const Clip* c = m_timeline.clip(id);
+        anchor = anchor < 0 ? c->startUs : std::min(anchor, c->startUs);
+        items.append(ClipboardItem{m_timeline.trackOf(id), *c});
+    }
+    for (ClipboardItem& item : items) {
+        item.clip.startUs -= anchor;
+    }
+    return items;
+}
+
+bool TimelineEditor::isLocked(ClipId id) const {
+    const int track = m_timeline.trackOf(id);
+    return track < 0 || m_timeline.track(track).locked;
+}
+
+} // namespace clipforge
