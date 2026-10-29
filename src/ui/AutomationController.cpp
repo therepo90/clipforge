@@ -3,6 +3,7 @@
 #include "core/Callouts.h"
 #include "core/Compositor.h"
 #include "media/FrameDecoder.h"
+#include "media/ProducePresets.h"
 #include "ui/ClipBinPanel.h"
 #include "ui/MainWindow.h"
 #include "ui/Workspace.h"
@@ -78,6 +79,10 @@ QString applyStyle(const QJsonObject& arguments, CalloutStyle& style) {
     if (arguments.contains("font")) style.fontFamily = arguments["font"].toString();
     if (arguments.contains("font_size")) style.fontSize = arguments["font_size"].toDouble();
     if (arguments.contains("bold")) style.bold = arguments["bold"].toBool();
+    if (arguments.contains("shadow")) style.shadow = arguments["shadow"].toBool();
+    if (arguments.contains("gradient")) style.gradient = arguments["gradient"].toBool();
+    if (arguments.contains("tail_x")) style.tail.setX(arguments["tail_x"].toDouble());
+    if (arguments.contains("tail_y")) style.tail.setY(arguments["tail_y"].toDouble());
     if (arguments.contains("italic")) style.italic = arguments["italic"].toBool();
     if (arguments.contains("border_width")) style.borderWidth = std::max(0.0, arguments["border_width"].toDouble());
     if (arguments.contains("strength")) style.strength = std::clamp(arguments["strength"].toDouble(), 0.0, 1.0);
@@ -530,8 +535,20 @@ AutomationResult AutomationController::produce(const QJsonObject& arguments) {
     if (path.isEmpty()) {
         path = defaultOutputPath();
     }
+    // A preset id wins; the older max_shorter_side picks one of the MP4-only presets.
+    ProducePreset preset = ProducePreset::Mp4Up1080;
+    if (arguments.contains("preset")) {
+        const auto chosen = ProducePresets::fromId(arguments["preset"].toString());
+        if (!chosen) {
+            return AutomationResult::failure(QStringLiteral("Unknown preset: %1").arg(arguments["preset"].toString()));
+        }
+        preset = *chosen;
+    } else {
+        const int shorter = arguments["max_shorter_side"].toInt(kDefaultMaxShorterSide);
+        preset = shorter <= 480 ? ProducePreset::Mp4Up480 : shorter <= 720 ? ProducePreset::Mp4Up720 : ProducePreset::Mp4Up1080;
+    }
     QDir().mkpath(QFileInfo(path).absolutePath());
-    const ExportSettings settings = m_window.productionSettings(path, arguments["max_shorter_side"].toInt(kDefaultMaxShorterSide));
+    const ExportSettings settings = m_window.productionSettings(path, preset);
     const ExportResult result = m_window.runProduction(settings, false);
     if (!result.ok()) {
         return AutomationResult::failure(result.cancelled ? QStringLiteral("Production cancelled") : result.error);

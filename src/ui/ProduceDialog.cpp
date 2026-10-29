@@ -1,5 +1,6 @@
 #include "ui/ProduceDialog.h"
 
+#include "media/ProducePresets.h"
 #include "ui/Workspace.h"
 
 #include <QComboBox>
@@ -34,9 +35,11 @@ ProduceDialog::ProduceDialog(const QString& projectName, QWidget* parent)
     : QDialog(parent), m_preset(new QComboBox(this)), m_name(new QLineEdit(projectName.isEmpty() ? kDefaultName : projectName, this)),
       m_folder(new QLineEdit(QDir::toNativeSeparators(Workspace::folder()), this)) {
     setWindowTitle(tr("Production Wizard"));
-    m_preset->addItem(tr("MP4 only (up to 1080p)"), 1080);
-    m_preset->addItem(tr("MP4 only (up to 720p)"), 720);
-    m_preset->addItem(tr("MP4 only (up to 480p)"), 480);
+    for (const ProducePreset preset : ProducePresets::all()) {
+        m_preset->addItem(ProducePresets::name(preset), static_cast<int>(preset));
+    }
+    m_preset->setToolTip(tr("YouTube presets make a fixed frame; a project of another shape is fitted in it over a "
+                            "blurred copy of itself"));
 
     auto* browse = new QPushButton(tr("..."), this);
     connect(browse, &QPushButton::clicked, this, [this] {
@@ -68,6 +71,6 @@ QString ProduceDialog::outputPath() const {
     return freePath(m_folder->text(), m_name->text().trimmed().isEmpty() ? kDefaultName : m_name->text().trimmed());
 }
 
-int ProduceDialog::maxShorterSide() const { return m_preset->currentData().toInt(); }
+ProducePreset ProduceDialog::preset() const { return static_cast<ProducePreset>(m_preset->currentData().toInt()); }
 
 } // namespace clipforge

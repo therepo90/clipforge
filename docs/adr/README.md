@@ -16,3 +16,4 @@ rewritten; they are marked `Superseded by NNNN` or `Amended by NNNN`.
 | [0009](0009-callout-tools-tracks-and-snapping.md) | Callout tools, canvas editing, track enabling and snapping | Accepted |
 | [0010](0010-clip-bin-groups-library-and-workspace.md) | Clip Bin groups, the Library and the Clipforge folder | Accepted |
 | [0011](0011-mcp-automation.md) | Driving the app from agents over MCP | Accepted |
+| [0012](0012-timeline-callouts-presets-and-library-art.md) | Timeline navigation, Camtasia-style callouts, YouTube presets and generated Library art | Accepted |

@@ -11,7 +11,10 @@
 #include <QDataStream>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QContextMenuEvent>
 #include <QHelpEvent>
+#include <QInputDialog>
+#include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
@@ -141,6 +144,86 @@ void TimelineView::setScrollX(int scrollX) {
     update();
 }
 
+void TimelineView::setScrollY(int scrollY) {
+    const int clamped = std::clamp(scrollY, 0, maxScrollY());
+    if (clamped != m_scrollY) {
+        m_scrollY = clamped;
+        placeAddTrackButton();
+        update();
+    }
+}
+
+int TimelineView::maxScrollY() const { return std::max(requiredHeight() - height(), 0); }
+
+void TimelineView::setClipMenuActions(const QList<QAction*>& actions) { m_clipMenuActions = actions; }
+
+QMenu* TimelineView::trackMenu(int track) {
+    auto* menu = new QMenu(this);
+    const Track& shown = m_editor.timeline().track(track);
+    menu->addAction(tr("Insert track above"), this, [this, track] { m_editor.insertTrack(track + 1); });
+    menu->addAction(tr("Insert track below"), this, [this, track] { m_editor.insertTrack(track); });
+    menu->addAction(tr("Remove track"), this, [this, track] { m_editor.removeTrack(track); });
+    menu->addAction(tr("Remove all empty tracks"), this, [this] { m_editor.removeEmptyTracks(); });
+    menu->addSeparator();
+    menu->addAction(tr("Rename track..."), this, [this, track] { renameTrack(track); });
+    menu->addAction(tr("Select all media on track"), this, [this, track] { m_editor.selectTrack(track); })
+        ->setEnabled(!shown.clips.isEmpty() && !shown.locked);
+    menu->addSeparator();
+    menu->addAction(shown.locked ? tr("Unlock track") : tr("Lock track"), this,
+                    [this, track, locked = shown.locked] { m_editor.setTrackLocked(track, !locked); });
+    menu->addAction(shown.enabled ? tr("Disable track") : tr("Enable track"), this,
+                    [this, track, enabled = shown.enabled] { m_editor.setTrackEnabled(track, !enabled); });
+    return menu;
+}
+
+QMenu* TimelineView::clipMenu(ClipId id) {
+    auto* menu = new QMenu(this);
+    for (QAction* action : m_clipMenuActions) {
+        if (action == nullptr) {
+            menu->addSeparator();
+        } else {
+            menu->addAction(action);
+        }
+    }
+    if (!m_clipMenuActions.isEmpty()) {
+        menu->addSeparator();
+    }
+    const int track = m_editor.timeline().trackOf(id);
+    menu->addAction(tr("Select all media on track"), this, [this, track] { m_editor.selectTrack(track); });
+    return menu;
+}
+
+void TimelineView::renameTrack(int track) {
+    bool accepted = false;
+    const QString name = QInputDialog::getText(this, tr("Rename track"), tr("Track name:"), QLineEdit::Normal,
+                                               m_editor.timeline().trackName(track), &accepted);
+    if (accepted) {
+        m_editor.renameTrack(track, name);
+    }
+}
+
+void TimelineView::contextMenuEvent(QContextMenuEvent* event) {
+    const QPointF position = event->pos();
+    const int track = trackAtY(position.y());
+    if (track < 0 || track >= m_editor.timeline().trackCount()) {
+        return;
+    }
+    QMenu* menu = nullptr;
+    int clipTrack = -1;
+    const ClipId id = position.x() >= kHeaderWidth ? clipAt(position, &clipTrack) : 0;
+    if (id != 0 && !m_editor.timeline().track(clipTrack).locked) {
+        // Right-clicking a clip outside the selection selects it, as in the reference editor.
+        if (!m_editor.selection().contains(id)) {
+            m_editor.selectClip(id, SelectMode::Replace);
+        }
+        menu = clipMenu(id);
+    } else {
+        menu = trackMenu(track);
+    }
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->popup(event->globalPos());
+}
+
 int TimelineView::contentWidth() const {
     const std::int64_t shownUs = std::max(m_editor.timeline().durationUs() + kTrailingSpaceUs, kMinVisibleUs);
     return contentX(shownUs) + kContentPadding;
@@ -161,13 +244,15 @@ QPoint TimelineView::rulerPoint(std::int64_t positionUs) const { return {qRound(
 
 QSize TimelineView::sizeHint() const { return {800, requiredHeight()}; }
 
-QSize TimelineView::minimumSizeHint() const { return {kHeaderWidth + 100, requiredHeight()}; }
+// The ruler, the add-track row and one track; more tracks scroll under the ruler.
+QSize TimelineView::minimumSizeHint() const { return {kHeaderWidth + 100, kRulerHeight + kAddTrackRowHeight + kTrackHeight}; }
 
 void TimelineView::onEditorChanged() {
-    setMinimumHeight(requiredHeight());
     updateGeometry();
+    m_scrollY = std::clamp(m_scrollY, 0, maxScrollY());
     placeAddTrackButton();
     emit contentWidthChanged();
+    emit verticalRangeChanged();
     update();
 }
 
@@ -233,6 +318,13 @@ void TimelineView::paintEvent(QPaintEvent*) {
         const qreal x = xFor(*m_snapGuideUs);
         painter.setPen(QPen(Colors::selection, 1.5, Qt::DashLine));
         painter.drawLine(QPointF(x, kRulerHeight), QPointF(x, height()));
+    }
+    if (m_drag == DragMode::Marquee && m_dragStarted) {
+        QColor fill = Colors::selection;
+        fill.setAlpha(40);
+        painter.setPen(QPen(Colors::selection, 1));
+        painter.setBrush(fill);
+        painter.drawRect(marqueeRect().intersected(QRectF(kHeaderWidth, kRulerHeight, width(), height())));
     }
     paintRuler(painter);
     paintPlayhead(painter);
@@ -377,8 +469,9 @@ void TimelineView::paintTrackHeader(QPainter& painter, int index) const {
     font.setBold(true);
     painter.setFont(font);
     painter.setPen(track.locked || !track.enabled ? Colors::textDim : Colors::text);
-    painter.drawText(QRect(14, top, kHeaderWidth - 50, kTrackHeight), Qt::AlignVCenter | Qt::AlignLeft,
-                     tr("Track %1").arg(index + 1));
+    const QRect nameRect(14, top, kHeaderWidth - 74, kTrackHeight);
+    painter.drawText(nameRect, Qt::AlignVCenter | Qt::AlignLeft,
+                     QFontMetrics(font).elidedText(m_editor.timeline().trackName(index), Qt::ElideRight, nameRect.width()));
 
     // Eye: closed when the track is left out of the scene.
     Icons::paint(painter, track.enabled ? IconKind::Eye : IconKind::EyeOff, QRectF(eyeRect(index)),
@@ -666,9 +759,13 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
     const ClipId id = clipAt(position, &clipTrack);
     if (id != 0) {
         pressOnClip(event, id, clipTrack);
-    } else if ((event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) == 0) {
-        m_editor.clearSelection();
+        return;
     }
+    // Empty space: a click moves the playhead there, a drag draws a selection box. Ctrl/Shift add to the selection.
+    m_drag = DragMode::Marquee;
+    m_marqueeEnd = position;
+    const bool adding = (event->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) != 0;
+    m_marqueeBase = adding ? m_editor.selection() : QSet<ClipId>{};
 }
 
 void TimelineView::pressOnClip(QMouseEvent* event, ClipId id, int track) {
@@ -735,9 +832,34 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event) {
     case DragMode::TrimEnd:
         updateTrim(position, event->modifiers());
         break;
+    case DragMode::Marquee:
+        updateMarquee(position);
+        break;
     case DragMode::None:
         break;
     }
+}
+
+QRectF TimelineView::marqueeRect() const { return QRectF(m_pressPosition, m_marqueeEnd).normalized(); }
+
+void TimelineView::updateMarquee(QPointF position) {
+    m_marqueeEnd = position;
+    const QRectF area = marqueeRect();
+    QSet<ClipId> touched = m_marqueeBase;
+    const Timeline& timeline = m_editor.timeline();
+    for (int index = 0; index < timeline.trackCount(); ++index) {
+        const QRectF row(kHeaderWidth, trackTop(index), width() - kHeaderWidth, kTrackHeight);
+        if (!row.intersects(area)) {
+            continue;
+        }
+        for (const Clip& clip : timeline.track(index).clips) {
+            if (xFor(clip.startUs) < area.right() && xFor(clip.endUs()) > area.left()) {
+                touched.insert(clip.id);
+            }
+        }
+    }
+    m_editor.setSelection(touched);
+    update();
 }
 
 void TimelineView::updateMove(QPointF position, Qt::KeyboardModifiers modifiers) {
@@ -796,6 +918,12 @@ void TimelineView::mouseReleaseEvent(QMouseEvent* event) {
     if (!m_dragStarted) {
         if (drag == DragMode::Move && m_selectOnRelease) {
             m_editor.selectClip(m_dragClip, SelectMode::Replace);
+        } else if (drag == DragMode::Marquee) {
+            if (m_marqueeBase.isEmpty()) {
+                m_editor.clearSelection();
+            }
+            m_editor.setPlayhead(positionFor(event->position().x()));
+            emit userSeeked();
         }
         return;
     }
@@ -815,6 +943,9 @@ void TimelineView::wheelEvent(QWheelEvent* event) {
         event->accept();
     } else if (event->modifiers() & Qt::ShiftModifier) {
         emit scrollRequested(-steps * 60);
+        event->accept();
+    } else if (maxScrollY() > 0) {
+        emit verticalScrollRequested(steps * kTrackHeight / 2);
         event->accept();
     } else {
         event->ignore();
@@ -859,8 +990,10 @@ void TimelineView::dropEvent(QDropEvent* event) {
 }
 
 void TimelineView::resizeEvent(QResizeEvent*) {
+    m_scrollY = std::clamp(m_scrollY, 0, maxScrollY());
     placeAddTrackButton();
     emit contentWidthChanged();
+    emit verticalRangeChanged();
 }
 
 void TimelineView::updateCursor(QPointF position) {
@@ -880,6 +1013,8 @@ void TimelineView::placeAddTrackButton() {
     const int rowTop = trackTop(m_editor.timeline().trackCount() - 1) - kAddTrackRowHeight;
     const int side = kAddTrackRowHeight - 10;
     m_addTrackButton->setGeometry(kHeaderWidth - side - 12, rowTop + 5, side, side);
+    // Scrolled under the ruler, it is out of reach.
+    m_addTrackButton->setVisible(rowTop + 5 >= kRulerHeight);
 }
 
 ClipId TimelineView::clipAt(QPointF position, int* track) const {
@@ -929,13 +1064,13 @@ QRect TimelineView::lockRect(int track) const {
     return {kHeaderWidth - 32, trackTop(track) + (kTrackHeight - 18) / 2, 14, 18};
 }
 
-int TimelineView::trackTop(int index) const { return height() - (index + 1) * kTrackHeight; }
+int TimelineView::trackTop(int index) const { return height() + m_scrollY - (index + 1) * kTrackHeight; }
 
 int TimelineView::trackAtY(qreal y) const {
     if (y < kRulerHeight) {
         return -1;
     }
-    const int fromBottom = static_cast<int>((height() - y) / kTrackHeight);
+    const int fromBottom = static_cast<int>((height() + m_scrollY - y) / kTrackHeight);
     return std::min(fromBottom, m_editor.timeline().trackCount());
 }
 

@@ -11,6 +11,22 @@ int Timeline::addTrack() {
     return trackCount() - 1;
 }
 
+void Timeline::insertTrack(int index) { m_tracks.insert(std::clamp(index, 0, trackCount()), Track{}); }
+
+void Timeline::removeTrack(int index) {
+    if (trackCount() == 1) {
+        m_tracks[0].clips.clear();
+        return;
+    }
+    m_tracks.removeAt(index);
+}
+
+void Timeline::setTrackName(int index, const QString& name) { m_tracks[index].name = name.trimmed(); }
+
+QString Timeline::trackName(int index) const {
+    return m_tracks[index].name.isEmpty() ? QStringLiteral("Track %1").arg(index + 1) : m_tracks[index].name;
+}
+
 void Timeline::setTrackLocked(int index, bool locked) { m_tracks[index].locked = locked; }
 
 void Timeline::setTrackEnabled(int index, bool enabled) { m_tracks[index].enabled = enabled; }

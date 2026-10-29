@@ -60,6 +60,10 @@ private:
     QSlider* m_strength = nullptr;
     // Holds the property rows; rows a tool does not use are hidden.
     QFormLayout* m_form = nullptr;
+    // One click colour sets, and the reference editor's shadow and glossy fill.
+    QWidget* m_themes = nullptr;
+    QCheckBox* m_shadow = nullptr;
+    QCheckBox* m_gradient = nullptr;
     QDoubleSpinBox* m_fadeIn = nullptr;
     QDoubleSpinBox* m_fadeOut = nullptr;
     ClipId m_shown = 0;

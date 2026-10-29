@@ -7,7 +7,6 @@
 
 #include <QAction>
 #include <QHBoxLayout>
-#include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -46,7 +45,7 @@ double pixelsPerSecondFor(int sliderValue) {
 
 TimelinePanel::TimelinePanel(TimelineEditor& editor, QWidget* parent)
     : QWidget(parent), m_editor(editor), m_view(new TimelineView(editor)), m_zoom(new QSlider(Qt::Horizontal, this)),
-      m_horizontalScroll(new QScrollBar(Qt::Horizontal, this)) {
+      m_horizontalScroll(new QScrollBar(Qt::Horizontal, this)), m_verticalScroll(new QScrollBar(Qt::Vertical, this)) {
     m_zoom->setRange(0, kSliderSteps);
     m_zoom->setFixedWidth(150);
     m_zoom->setToolTip(tr("Timeline zoom (Ctrl+Plus / Ctrl+Minus, Ctrl+mouse wheel)"));
@@ -93,19 +92,39 @@ TimelinePanel::TimelinePanel(TimelineEditor& editor, QWidget* parent)
     toolbar->addWidget(m_snapButton);
     toolbar->addStretch();
 
-    auto* scrollArea = new QScrollArea(this);
-    scrollArea->setWidget(m_view);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
-    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // The view scrolls its tracks itself, under a ruler that never scrolls away (the playhead handles stay in reach).
+    m_view->setParent(this);
     m_horizontalScroll->setFocusPolicy(Qt::NoFocus);
+    m_verticalScroll->setFocusPolicy(Qt::NoFocus);
+    auto* tracks = new QHBoxLayout;
+    tracks->setContentsMargins(0, 0, 0, 0);
+    tracks->setSpacing(0);
+    tracks->addWidget(m_view, 1);
+    tracks->addWidget(m_verticalScroll);
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(toolbarWidget);
-    layout->addWidget(scrollArea, 1);
+    layout->addLayout(tracks, 1);
     layout->addWidget(m_horizontalScroll);
+
+    // The bar's top is the top track; the view counts from the bottom track.
+    const auto syncVertical = [this] {
+        const QSignalBlocker blocker(m_verticalScroll);
+        const int maximum = m_view->maxScrollY();
+        m_verticalScroll->setRange(0, maximum);
+        m_verticalScroll->setPageStep(std::max(m_view->height(), 1));
+        m_verticalScroll->setValue(maximum - m_view->scrollY());
+        m_verticalScroll->setVisible(maximum > 0);
+    };
+    connect(m_view, &TimelineView::verticalRangeChanged, this, syncVertical);
+    connect(m_verticalScroll, &QScrollBar::valueChanged, this,
+            [this](int value) { m_view->setScrollY(m_view->maxScrollY() - value); });
+    connect(m_view, &TimelineView::verticalScrollRequested, this, [this, syncVertical](int pixels) {
+        m_view->setScrollY(m_view->scrollY() + pixels);
+        syncVertical();
+    });
 
     connect(m_zoom, &QSlider::valueChanged, this, [this](int value) {
         const std::int64_t anchor = m_editor.playheadUs();
@@ -132,6 +151,8 @@ void TimelinePanel::setEditActions(QAction* undo, QAction* redo, QAction* cut, Q
 }
 
 void TimelinePanel::setSnapAction(QAction* snapping) { m_snapButton->setDefaultAction(snapping); }
+
+void TimelinePanel::setClipMenuActions(const QList<QAction*>& actions) { m_view->setClipMenuActions(actions); }
 
 void TimelinePanel::zoomIn() { zoomBy(1); }
 

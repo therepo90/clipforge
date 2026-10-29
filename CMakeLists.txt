@@ -39,6 +39,7 @@ add_library(clipforge_core STATIC
     src/media/FrameDecoder.cpp
     src/media/FrameRenderer.cpp
     src/media/MediaProbe.cpp
+    src/media/ProducePresets.cpp
     src/media/ThumbnailCache.cpp
     src/media/WaveformCache.cpp
 )
@@ -55,7 +56,7 @@ add_library(clipforge_automation STATIC
     src/automation/PipeConnection.cpp
 )
 target_include_directories(clipforge_automation PUBLIC src)
-target_link_libraries(clipforge_automation PUBLIC Qt6::Core Qt6::Network)
+target_link_libraries(clipforge_automation PUBLIC clipforge_core Qt6::Core Qt6::Network)
 
 add_library(clipforge_ui STATIC
     src/ui/AutomationController.cpp
@@ -138,6 +139,7 @@ clipforge_add_ui_test(MainWindowIntegrationTest src/ui/MainWindow.integration.te
 clipforge_add_ui_test(ExporterTest src/media/Exporter.test.cpp)
 clipforge_add_ui_test(CompositorTest src/core/Compositor.test.cpp)
 clipforge_add_test(CalloutsTest src/core/Callouts.test.cpp)
+clipforge_add_test(ProducePresetsTest src/media/ProducePresets.test.cpp)
 clipforge_add_test(McpServerTest src/automation/McpServer.test.cpp)
 target_link_libraries(McpServerTest PRIVATE clipforge_automation)
 clipforge_add_test(AutomationServerTest src/automation/AutomationServer.test.cpp)

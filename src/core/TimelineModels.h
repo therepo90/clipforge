@@ -18,8 +18,23 @@ enum class ClipKind {
     Callout,
 };
 
-// The callout tools of the reference editor.
-enum class CalloutShape { Text, Rectangle, Ellipse, Arrow, Highlight, Spotlight, Blur };
+// The callout tools of the reference editor: shapes with text, arrows, sketch motion (drawn on as it plays),
+// keystrokes and the special effects.
+enum class CalloutShape {
+    Text,
+    Rectangle,
+    Ellipse,
+    SpeechBubble,
+    ThoughtBubble,
+    Arrow,
+    SketchArrow,
+    SketchCircle,
+    SketchRectangle,
+    Highlight,
+    Spotlight,
+    Blur,
+    Keystroke,
+};
 
 struct CalloutStyle {
     CalloutShape shape = CalloutShape::Text;
@@ -42,6 +57,20 @@ struct CalloutStyle {
     double strength = 0.6;
     std::int64_t fadeInUs = 0;
     std::int64_t fadeOutUs = 0;
+    // A soft drop shadow, and a glossy gradient fill (the reference editor's look).
+    bool shadow = false;
+    bool gradient = false;
+    // Where a speech or thought bubble's tail points, in units of the callout's own width and height from its
+    // top-left corner (so it moves and scales with the callout).
+    QPointF tail{0.2, 1.55};
+};
+
+// A colour set the Callouts tab applies in one click.
+struct CalloutTheme {
+    QString name;
+    QColor fill;
+    QColor border;
+    QColor text;
 };
 
 struct Clip {
@@ -67,6 +96,8 @@ struct Clip {
 };
 
 struct Track {
+    // The user's name for the track; empty shows as "Track N".
+    QString name;
     bool locked = false;
     // A disabled track takes no part in the scene: not in the preview, the sound or a production.
     bool enabled = true;

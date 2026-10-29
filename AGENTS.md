@@ -34,8 +34,13 @@ ctest --test-dir "$root\build\windows" -C Debug --timeout 180    # all tests (17
 & "$root\build\windows\Release\clipforge.exe" file1.mp4 file2.mp4 # run; files on the command line go to the Clip Bin
 ```
 
-`scripts/*.sh` (bash, for the owner's zsh): `deps.sh` (download deps), `build.sh`, `test.sh`, `run.sh` — never run by
-the agent itself (bash hangs here); the PowerShell lines above do the same.
+`scripts/*.sh` (bash, for the owner's zsh): `deps.sh` (download deps), `build.sh`, `test.sh`, `run.sh`,
+`desktop-shortcut.sh` — never run by the agent itself (bash hangs here); the PowerShell lines above do the same.
+
+- The owner starts the app from the desktop shortcut `Clipforge.lnk` → `build\windows\Release\clipforge.exe` (icon
+  read from the exe). Keep that path working; a Release build fails to link while the app (or `clipforge-mcp.exe`,
+  which Claude Code keeps running) is open: kill `clipforge`, rename the running `clipforge-mcp.exe` to
+  `clipforge-mcp.old.exe` (a running exe can be renamed), then build. After the icon changes, run `ie4uinit.exe -show`.
 
 - `deps/` (git-ignored): Qt 6.11.3 msvc2022_64 (qtbase + qtmultimedia, official archives from download.qt.io,
   SHA1-checked, unpacked with py7zr) and FFmpeg 9.0 `win64-lgpl-shared` from BtbN (pinned release
@@ -46,14 +51,18 @@ the agent itself (bash hangs here); the PowerShell lines above do the same.
   the offscreen plugin). CTest puts Qt/FFmpeg `bin` on PATH, sets `QT_QPA_PLATFORM=offscreen` and `QT_PLUGIN_PATH`
   for UI tests. `src/testing/NoErrorDialogs.cpp` (linked into every test) routes MSVC CRT reports to stderr.
 - To see a failing case: run the test exe with `-o file.txt,txt` (PATH = deps Qt bin + FFmpeg bin, offscreen env).
-- `clipforge-icon-export <out.ico>` regenerates `assets/clipforge.ico` (committed) from `Icons::appIconImage`.
+- `clipforge-icon-export <out.ico>` regenerates `assets/clipforge.ico` (committed) from `Icons::appIconImage`;
+  `<out.png>` writes a 512 px preview to show the owner first. Then rebuild (the .rc embeds the .ico).
+- `tools/library_assets.py` (Python stdlib + deps FFmpeg, ~2 min) regenerates the Library art and music;
+  `tools/mcp_demo.py` records `docs/media/mcp-demo.mp4/.gif` by driving `clipforge-mcp.exe` and capturing the window.
+  Run both with `py -3 -I`. The agent cannot listen to audio: check music with `ebur128` and `showspectrumpic`.
 
 ## Architecture
 
 | Layer | Files | What |
 |---|---|---|
 | core (no FFmpeg, no widgets; Qt Core/Gui only) | `src/core` | `Timeline` (tracks of non-overlapping `Clip`s; checked ops return false/0 and change nothing; canvas size; track `locked`/`enabled`), `TimelineModels.h` (Clip, Track, CalloutStyle, CalloutShape, TimeRange…), `TimelineEditor` (QObject: every user action, selection, playhead + in/out range, clipboard, `EditHistory` undo by whole-timeline snapshots, `revision()` for unsaved state), `Callouts` (tool defaults/names/fades), `Compositor` (draws a canvas frame: fitted video + callouts incl. blur/spotlight; shared by preview and Produce), `Playback` (clock; audio device is the clock when sound plays), `ProjectFile` (*.cfproj JSON, relative+absolute media paths, QSaveFile), `ProjectModels.h` (ProjectData, ClipBinGroup), `Snapping`, `Timecode` |
-| media (only place with FFmpeg headers, via internal `Ffmpeg.h` RAII) | `src/media` | `MediaProbe`, `FrameDecoder` (decode frame at time, keeps decoding forward < 2 s), `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float by sample index; seeks 100 ms early for AAC), `AudioMixer` (all enabled tracks), `AudioOutput` (QAudioSink pull mode, `playedUs` = clock), `WaveformCache`, `ThumbnailCache` (filmstrips, Qt Concurrent), `Exporter` (Produce: compose each frame → YUV → first encoder that opens of NVENC/QSV/AMF/MF/OpenH264/MPEG-4, AAC, MP4 +faststart) |
+| media (only place with FFmpeg headers, via internal `Ffmpeg.h` RAII) | `src/media` | `MediaProbe`, `FrameDecoder` (decode frame at time, keeps decoding forward < 2 s), `FrameRenderer` (worker thread, newest request wins), `AudioDecoder` (48 kHz stereo float by sample index; seeks 100 ms early for AAC), `AudioMixer` (all enabled tracks), `AudioOutput` (QAudioSink pull mode, `playedUs` = clock), `WaveformCache`, `ThumbnailCache` (filmstrips, Qt Concurrent), `Exporter` (Produce: compose each frame → YUV → first encoder that opens of NVENC/QSV/AMF/MF/OpenH264/MPEG-4, AAC, MP4 +faststart; a canvas of another shape than the frame goes through `Compositor::fillFrame`), `ProducePresets` (YouTube 1920×1080 / Short 1080×1920 at 12 Mbit/s, MP4-only capped presets; ids for MCP) |
 | ui | `src/ui` | `MainWindow` (actions with tooltips naming keys, menus, projects + Recent projects, Clip Bin preview mode `SourcePreview`, Produce flow + "Production complete" with Open folder / Play video), `TimelinePanel`/`TimelineView` (custom-painted Camtasia-like timeline: filmstrips, waveform strips, title bars, eye/lock per track, playhead head with green/red pill handles, snapping with guide line, tooltips, drops), `PreviewPanel` (+ `ScrubBar`: click jumps) / `FrameView` (canvas; pick, move, resize callouts with 8 handles), `ClipBinPanel` (groups as sections; context menus) + `MediaTileList` (tile grid, drag source/target), `LibraryPanel`, `CalloutsPanel` (tool gallery + properties), `ProduceDialog`, `ShortcutsDialog`, `ToolPanel`, `Theme` (`Colors` + style sheet with `%token%` colours), `Icons` (all icons drawn in code), `Workspace` (~/Clipforge), `UiModels.h` |
 | app | `src/app` | `main.cpp` (composition root, `clipforge.rc` icon, sets the automation pipe), `Mcp.main.cpp` (`clipforge-mcp.exe`, stdio), `IconExport.main.cpp` |
 | automation (Qt Core + Network, no widgets; ADR 0011) | `src/automation` | `AutomationTools` (the MCP tool list + pipe name `clipforge-automation-<user>`), `AutomationModels.h` (result + pipe protocol keys), `McpServer` (JSON-RPC 2.0 over an `AppConnection`), `PipeConnection` (bridge's blocking QLocalSocket client, starts clipforge.exe), `AutomationServer` (app's QLocalServer; refuses a name another Clipforge answers on) |
@@ -85,6 +94,9 @@ A new user action that agents should have gets a tool: definition in `Automation
   window). Find windows by Qt class (`…QWindowIcon` main/dialogs, `…Popup` menus); the process's MainWindowHandle
   switches to an open menu. Capture with `PrintWindow` (also composite dialog/menu windows). Kill leftover
   `clipforge` processes first. Prefer QTest-based integration tests for behaviour.
+- **Never run a Debug Qt exe by hand without its plugins** (`QT_PLUGIN_PATH`): a missing platform plugin is a
+  qFatal → abort → the CRT "Debug Error!" window on the owner's desktop (happened with `clipforge-icon-export`, which
+  now uses `QCoreApplication` and needs no plugin). Tools that only paint images use `QCoreApplication`.
 - QListView double-click needs a press first (`mouseClick` then `mouseDClick` in tests).
 - ClipBin sections are rebuilt; old widgets are unparented immediately before `deleteLater` (else `findChild` finds them).
 - Tests must not write the user's QSettings (use `settingsFile`).
@@ -94,26 +106,24 @@ A new user action that agents should have gets a tool: definition in `Automation
   and the capture is cropped. A script with Capture/Click helpers lived in the session scratchpad; the easiest way
   to put the app in a state is now `clipforge-mcp.exe < requests.jsonl` (JSON-RPC lines), then capture, then kill.
 
-## State (2026-10-29, end of session)
+## State (2026-10-29, late)
 
-Committed (`main`): 4cd21fb editor/preview/audio, 824db6f callouts+canvas+Produce, 970bdfe projects/look/icon/Clip Bin.
+Committed (`main`): 4cd21fb editor/preview/audio, 824db6f callouts+canvas+Produce, 970bdfe projects/look/icon/Clip Bin,
+c8da7b0 callout tools, Clip Bin groups, Library, MCP.
 
-**Uncommitted, built and tested (19/19 test executables pass, 38 window scenarios):**
-MCP automation (`clipforge-mcp`, ADR 0011, checked end to end with a scripted JSON-RPC session) · ADRs 0009–0011 ·
-track enable/disable (eye) · snapping toggle (View › Timeline snapping, magnet button, Ctrl inverts, guide line) ·
-callout tools Text/Rectangle/Ellipse/Arrow/Highlight/Spotlight/Blur with styles, fades, canvas move/resize ·
-Callouts tab gallery + properties · Clip Bin groups (context menu New/Move/Rename/Delete, drag between groups,
-saved in projects) · `MediaTileList` · Library tab with generated samples (`assets/library`, README) · scrubber
-click-to-jump · "Production complete" with Open folder / Play video · Recent projects (File menu, QSettings) ·
-default folder `~/Clipforge` for projects and productions (`Workspace`) · `TODO.md` (licensing).
-Looked at in the Release build (state set up through MCP): Clip Bin groups, Callouts tab, Library tab, eye/lock
-icons, snapshot output. Not looked at by eye: the Recent projects menu, the Production complete dialog.
+**Uncommitted, built and tested (20/20 test executables pass), ADR 0012:** timeline that scrolls under a fixed ruler,
+click on empty space moves the playhead, selection box, track and clip context menus, track names · Camtasia 8
+callout gallery (bubbles with tails, glossy arrow, sketch motion, keystrokes, themes, shadow, glossy fill) · four
+placeholder tabs removed · comic play-button app icon · YouTube / YouTube Short presets with the blurred fill
+(`ProducePresets`, `Compositor::fillFrame`, MCP `produce` `preset`) · generated Library art and music
+(`tools/library_assets.py`) · MCP how-to video (`tools/mcp_demo.py`, `docs/media/`) · desktop shortcut script.
+See HANDOFF.md section 6 for what was looked at by eye.
 
 ## Next steps
 
-1. Wait for "zrób commit" (suggested split: feat callouts/tracks/snapping ADR 0009; feat Clip Bin groups, Library,
-   workspace ADR 0010; feat MCP ADR 0011; docs).
-2. Small UI follow-ups seen in the check: the timeline does not zoom to fit after an agent (or a drop) makes the
-   project longer than the view; durations under a second show as 00:00:00 in tiles.
+1. Wait for "zrób commit".
+2. Small UI follow-ups: the timeline does not zoom to fit after an agent (or a drop) makes the project longer than
+   the view; durations under a second show as 00:00:00 in tiles; the timeline area is short in the default layout.
 3. Later: recording (Windows.Graphics.Capture, cursor recorded separately), extend frame, stitch, markers,
-   audio while scrubbing, volume, editing dimensions dialog, macOS, installer + licence notices (TODO.md).
+   audio while scrubbing, volume, editing dimensions dialog, layering images with alpha over video, macOS,
+   installer + licence notices (TODO.md).

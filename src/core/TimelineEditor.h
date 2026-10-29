@@ -49,6 +49,11 @@ public:
     // Changes a callout's look or place; one undo step.
     void setCalloutStyle(ClipId id, const CalloutStyle& style);
     void addTrack();
+    // Track context menu: Insert track above/below, Remove track, Remove all empty tracks, Rename. Undoable.
+    void insertTrack(int index);
+    void removeTrack(int index);
+    void removeEmptyTracks();
+    void renameTrack(int index, const QString& name);
     void setTrackLocked(int track, bool locked);
     // A disabled track stays on the timeline but takes no part in the preview, the sound or Produce.
     void setTrackEnabled(int track, bool enabled);
@@ -57,6 +62,10 @@ public:
     void selectClip(ClipId id, SelectMode mode);
     void clearSelection();
     void selectAll();
+    // Exactly these clips (a rubber-band selection); clips on locked tracks are left out.
+    void setSelection(const QSet<ClipId>& ids);
+    // Every clip on the track.
+    void selectTrack(int track);
     void selectAdjacentClip(bool next);
 
     // Playhead.

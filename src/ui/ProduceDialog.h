@@ -1,5 +1,7 @@
 #pragma once
 
+#include "media/MediaModels.h"
+
 #include <QDialog>
 
 class QComboBox;
@@ -16,8 +18,7 @@ public:
     explicit ProduceDialog(const QString& projectName, QWidget* parent = nullptr);
 
     QString outputPath() const;
-    // The preset's limit for the shorter side of the video.
-    int maxShorterSide() const;
+    ProducePreset preset() const;
 
 private:
     QComboBox* m_preset = nullptr;

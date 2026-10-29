@@ -44,6 +44,8 @@ struct FrameDecoder::State {
     std::int64_t lastPts = 0;
     std::int64_t lastDurationPts = 1;
     bool drained = false;
+    // A single picture: never seeked (image2 reads nothing after a seek); its one frame answers every position.
+    bool still = false;
 
     std::int64_t toStreamPts(std::int64_t microseconds) const {
         return av_rescale_q(microseconds, kMicroseconds, timeBase) + startPts;
@@ -56,7 +58,10 @@ struct FrameDecoder::State {
     bool lastCovers(std::int64_t pts) const { return hasLast && pts >= lastPts && pts < lastPts + lastDurationPts; }
 
     void seek(std::int64_t pts) {
-        // A failed seek (single-image formats) leaves the reader where it was; the last frame still answers.
+        // A failed seek leaves the reader where it was; the last frame still answers.
+        if (still) {
+            return;
+        }
         if (av_seek_frame(format.get(), streamIndex, pts, AVSEEK_FLAG_BACKWARD) >= 0) {
             avcodec_flush_buffers(codec.get());
             hasLast = false;
@@ -160,6 +165,7 @@ QString FrameDecoder::open(const QString& path) {
         return QStringLiteral("Cannot open the decoder for %1: %2").arg(path, ffmpeg::Error::describe(code));
     }
 
+    state->still = ffmpeg::Streams::isStill(state->format.get());
     state->timeBase = stream->time_base;
     state->startPts = stream->start_time == AV_NOPTS_VALUE ? 0 : stream->start_time;
     const AVRational frameRate = av_guess_frame_rate(state->format.get(), stream, nullptr);

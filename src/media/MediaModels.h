@@ -73,6 +73,20 @@ struct ExportSettings {
     // (no x264), see ADR 0002.
     QStringList videoEncoders{QStringLiteral("h264_nvenc"), QStringLiteral("h264_qsv"), QStringLiteral("h264_amf"),
                               QStringLiteral("h264_mf"),    QStringLiteral("libopenh264"), QStringLiteral("mpeg4")};
+    // The size the canvas is drawn at; empty = size. When its shape differs from size, the frame is filled
+    // around it (Compositor::fillFrame).
+    QSize canvasSize;
+    // Video bits per second; 0 = chosen from the frame size.
+    std::int64_t videoBitRate = 0;
+};
+
+// The Produce presets: fixed frames for YouTube, or MP4 at the canvas's own shape capped in size.
+enum class ProducePreset {
+    YouTubeVideo,
+    YouTubeShort,
+    Mp4Up1080,
+    Mp4Up720,
+    Mp4Up480,
 };
 
 struct ExportResult {

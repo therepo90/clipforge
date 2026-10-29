@@ -76,8 +76,10 @@ ffmpeg::CodecContextPtr openVideoEncoder(const ExportSettings& settings, bool gl
             context->framerate = AVRational{settings.framesPerSecond, 1};
             context->gop_size = settings.framesPerSecond * 2;
             context->pix_fmt = format;
-            context->bit_rate = static_cast<int64_t>(kBitsPerPixel * settings.size.width() * settings.size.height() *
-                                                     settings.framesPerSecond);
+            context->bit_rate = settings.videoBitRate > 0
+                                    ? settings.videoBitRate
+                                    : static_cast<int64_t>(kBitsPerPixel * settings.size.width() * settings.size.height() *
+                                                           settings.framesPerSecond);
             if (globalHeader) {
                 context->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
             }
@@ -191,6 +193,7 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
         std::ceil(static_cast<double>(durationUs) * settings.framesPerSecond / 1'000'000.0));
     std::int64_t audioSample = 0;
     ExportResult result{{}, encoderName, false};
+    const QSize canvasSize = settings.canvasSize.isEmpty() ? settings.size : settings.canvasSize;
 
     for (std::int64_t frame = 0; frame < frameCount && result.error.isEmpty(); ++frame) {
         const std::int64_t positionUs = frame * 1'000'000 / settings.framesPerSecond;
@@ -202,11 +205,12 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
                 decoder = std::make_unique<FrameDecoder>();
                 decoder->open(shown->clip.mediaPath);
             }
-            if (const FrameResult decoded = decoder->frameAt(shown->sourceUs, settings.size); decoded.ok()) {
+            if (const FrameResult decoded = decoder->frameAt(shown->sourceUs, canvasSize); decoded.ok()) {
                 source = decoded.frame->image;
             }
         }
-        const QImage canvas = Compositor::render(settings.size, source, timeline.calloutsAt(positionUs), positionUs);
+        const QImage canvas = Compositor::fillFrame(
+            Compositor::render(canvasSize, source, timeline.calloutsAt(positionUs), positionUs), settings.size, source);
 
         av_frame_make_writable(picture.get());
         const uint8_t* rows[4] = {canvas.constBits(), nullptr, nullptr, nullptr};

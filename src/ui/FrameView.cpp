@@ -1,5 +1,6 @@
 #include "ui/FrameView.h"
 
+#include "core/Callouts.h"
 #include "core/Compositor.h"
 #include "ui/Theme.h"
 
@@ -18,6 +19,8 @@ constexpr double kHandleSize = 9.0;
 constexpr double kArrowGrabPx = 8.0;
 // The smallest callout, as a share of the canvas.
 constexpr double kMinSize = 0.01;
+// Handle numbers 0..7 are the resize handles; this one is a bubble's tail.
+constexpr int kTailHandle = 8;
 
 // Which edges a handle moves (clockwise from the top-left corner).
 struct HandleEdges {
@@ -131,6 +134,11 @@ void FrameView::paintEvent(QPaintEvent*) {
     for (const QRectF& handle : handles(box)) {
         painter.drawRect(handle);
     }
+    // A bubble's tail end: a round handle.
+    if (Callouts::hasTail(selected->callout.shape)) {
+        painter.setBrush(QColor(0xff, 0xd4, 0x2a));
+        painter.drawEllipse(Compositor::tailPoint(selected->callout, canvas), kHandleSize * 0.7, kHandleSize * 0.7);
+    }
 }
 
 void FrameView::resizeEvent(QResizeEvent*) { emit resized(); }
@@ -151,6 +159,12 @@ int FrameView::handleAt(QPointF position) const {
     if (selected == nullptr) {
         return -1;
     }
+    if (Callouts::hasTail(selected->callout.shape)) {
+        const QPointF tail = Compositor::tailPoint(selected->callout, canvasRect());
+        if (std::hypot(position.x() - tail.x(), position.y() - tail.y()) <= kHandleSize) {
+            return kTailHandle;
+        }
+    }
     const QVector<QRectF> boxes = handles(Compositor::calloutRect(selected->callout, canvasRect()));
     for (int index = 0; index < boxes.size(); ++index) {
         if (boxes.at(index).adjusted(-3, -3, 3, 3).contains(position)) {
@@ -164,7 +178,7 @@ ClipId FrameView::calloutAt(QPointF position) const {
     const QRectF canvas = canvasRect();
     // The last drawn is on top.
     for (auto it = m_callouts.rbegin(); it != m_callouts.rend(); ++it) {
-        if (it->callout.shape == CalloutShape::Arrow) {
+        if (Callouts::isLine(it->callout.shape)) {
             const auto [tail, tip] = Compositor::arrowEnds(it->callout, canvas);
             if (distanceToSegment(position, tail, tip) <= kArrowGrabPx) {
                 return it->id;
@@ -182,6 +196,12 @@ CalloutStyle FrameView::dragged(QPointF position) const {
     CalloutStyle style = m_pressStyle;
     if (*m_drag < 0) {
         style.rect.translate(delta);
+        return style;
+    }
+    if (*m_drag == kTailHandle) {
+        // The tail is kept in units of the callout's own size, so it follows moves and resizes.
+        const QRectF box = Compositor::calloutRect(style, canvas);
+        style.tail = QPointF((position.x() - box.left()) / std::max(box.width(), 1.0), (position.y() - box.top()) / std::max(box.height(), 1.0));
         return style;
     }
     const HandleEdges edges = kHandleEdges[*m_drag];
@@ -235,7 +255,9 @@ void FrameView::mouseMoveEvent(QMouseEvent* event) {
             return;
         }
         const int handle = handleAt(position);
-        if (handle >= 0) {
+        if (handle == kTailHandle) {
+            setCursor(Qt::CrossCursor);
+        } else if (handle >= 0) {
             setCursor(kHandleCursors[handle]);
         } else {
             setCursor(calloutAt(position) != 0 ? Qt::SizeAllCursor : Qt::ArrowCursor);

@@ -8,7 +8,9 @@
 
 #include <QDataStream>
 #include <QDir>
+#include <QDrag>
 #include <QDragEnterEvent>
+#include <QPainter>
 #include <QFileInfo>
 #include <QMimeData>
 #include <QPainter>
@@ -227,6 +229,27 @@ bool MediaTileList::acceptsDrop(const QDropEvent* event) const {
     }
     return m_acceptsMoves && event->mimeData()->hasFormat(QString::fromLatin1(TimelineView::kMediaMimeType)) &&
            event->source() != this && qobject_cast<MediaTileList*>(event->source()) != nullptr;
+}
+
+void MediaTileList::startDrag(Qt::DropActions supportedActions) {
+    const QList<QListWidgetItem*> items = selectedItems();
+    if (items.isEmpty()) {
+        return;
+    }
+    auto* drag = new QDrag(this);
+    drag->setMimeData(mimeData(items));
+    constexpr int kWidth = 64;
+    const QPixmap thumbnail = items.first()->icon().pixmap(iconSize()).scaledToWidth(kWidth, Qt::SmoothTransformation);
+    QPixmap faded(thumbnail.size());
+    faded.fill(Qt::transparent);
+    QPainter painter(&faded);
+    painter.setOpacity(0.6);
+    painter.drawPixmap(0, 0, thumbnail);
+    painter.end();
+    drag->setPixmap(faded);
+    // The pointer sits past the thumbnail's lower-right corner: the drop point stays in view.
+    drag->setHotSpot(QPoint(faded.width() + 12, faded.height() + 12));
+    drag->exec(supportedActions, Qt::CopyAction);
 }
 
 void MediaTileList::dragEnterEvent(QDragEnterEvent* event) {

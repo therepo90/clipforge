@@ -10,7 +10,7 @@ class MediaProbe;
 class MediaTileList;
 class ThumbnailCache;
 
-// The Library tab: ready-made media that ships with Clipforge (backgrounds, a title card, intros, music and
+// The Library tab: ready-made media that ships with Clipforge (backgrounds, title cards, intros, music and
 // sound effects). Tiles drag to the timeline like Clip Bin tiles; the context menu adds them to the Clip Bin or
 // the timeline, or previews them.
 class LibraryPanel final : public QWidget {

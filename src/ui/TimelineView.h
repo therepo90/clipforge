@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <optional>
 
+class QAction;
+class QMenu;
 class QToolButton;
 
 namespace clipforge {
@@ -38,6 +40,17 @@ public:
     double pixelsPerSecond() const { return m_pixelsPerSecond; }
     void setScrollX(int scrollX);
     int scrollX() const { return m_scrollX; }
+    // Vertical scrolling of the tracks under the ruler, which stays in place: 0 shows the bottom track (Track 1),
+    // larger values reveal the tracks above.
+    void setScrollY(int scrollY);
+    int scrollY() const { return m_scrollY; }
+    int maxScrollY() const;
+
+    // The actions the clip context menu offers (cut, copy, paste, delete, split), owned by the window.
+    void setClipMenuActions(const QList<QAction*>& actions);
+    // The context menus; the caller owns the menu. Public so tests can trigger their entries.
+    QMenu* trackMenu(int track);
+    QMenu* clipMenu(ClipId id);
 
     // Width of everything right of the headers, and the part of it on screen.
     int contentWidth() const;
@@ -60,6 +73,10 @@ signals:
     void filesDropped(const QStringList& paths, int track, std::int64_t startUs);
     void zoomRequested(int steps);
     void scrollRequested(int pixels);
+    // The tracks' height or the view's changed: the vertical scroll range is maxScrollY().
+    void verticalRangeChanged();
+    // The mouse wheel asks to scroll the tracks (positive = up, towards the top track).
+    void verticalScrollRequested(int pixels);
 
 protected:
     bool event(QEvent* event) override;
@@ -68,6 +85,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dragLeaveEvent(QDragLeaveEvent* event) override;
@@ -75,7 +93,8 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    enum class DragMode { None, Playhead, RangeIn, RangeOut, Move, TrimStart, TrimEnd };
+    // Marquee: pressed on empty track space; a click moves the playhead there, a drag selects the clips it touches.
+    enum class DragMode { None, Playhead, RangeIn, RangeOut, Move, TrimStart, TrimEnd, Marquee };
 
     void onEditorChanged();
     void paintRuler(QPainter& painter) const;
@@ -92,6 +111,9 @@ private:
     void pressOnClip(QMouseEvent* event, ClipId id, int track);
     void updateMove(QPointF position, Qt::KeyboardModifiers modifiers);
     void updateTrim(QPointF position, Qt::KeyboardModifiers modifiers);
+    void updateMarquee(QPointF position);
+    QRectF marqueeRect() const;
+    void renameTrack(int track);
     void updateCursor(QPointF position);
     void placeAddTrackButton();
 
@@ -120,6 +142,11 @@ private:
     QToolButton* m_addTrackButton = nullptr;
     double m_pixelsPerSecond = 12.0;
     int m_scrollX = 0;
+    int m_scrollY = 0;
+    QList<QAction*> m_clipMenuActions;
+    QPointF m_marqueeEnd;
+    // The selection when the marquee started (kept with Ctrl/Shift).
+    QSet<ClipId> m_marqueeBase;
 
     DragMode m_drag = DragMode::None;
     QPointF m_pressPosition;

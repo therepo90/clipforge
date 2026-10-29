@@ -120,6 +120,42 @@ void TimelineEditor::addTrack() {
     commit(next);
 }
 
+void TimelineEditor::insertTrack(int index) {
+    Timeline next = m_timeline;
+    next.insertTrack(index);
+    commit(next);
+}
+
+void TimelineEditor::removeTrack(int index) {
+    if (index < 0 || index >= m_timeline.trackCount()) {
+        return;
+    }
+    Timeline next = m_timeline;
+    next.removeTrack(index);
+    commit(next);
+}
+
+void TimelineEditor::removeEmptyTracks() {
+    Timeline next = m_timeline;
+    for (int index = next.trackCount() - 1; index >= 0 && next.trackCount() > 1; --index) {
+        if (next.track(index).clips.isEmpty()) {
+            next.removeTrack(index);
+        }
+    }
+    if (next.trackCount() != m_timeline.trackCount()) {
+        commit(next);
+    }
+}
+
+void TimelineEditor::renameTrack(int index, const QString& name) {
+    if (index < 0 || index >= m_timeline.trackCount() || m_timeline.track(index).name == name.trimmed()) {
+        return;
+    }
+    Timeline next = m_timeline;
+    next.setTrackName(index, name);
+    commit(next);
+}
+
 void TimelineEditor::setTrackLocked(int track, bool locked) {
     // Locking is a view setting in the reference editor, not an edit, so it bypasses undo.
     m_timeline.setTrackLocked(track, locked);
@@ -168,6 +204,29 @@ void TimelineEditor::selectAll() {
         }
     }
     emit changed();
+}
+
+void TimelineEditor::setSelection(const QSet<ClipId>& ids) {
+    QSet<ClipId> selection;
+    for (const ClipId id : ids) {
+        if (m_timeline.clip(id) != nullptr && !isLocked(id)) {
+            selection.insert(id);
+        }
+    }
+    if (selection != m_selection) {
+        m_selection = selection;
+        emit changed();
+    }
+}
+
+void TimelineEditor::selectTrack(int track) {
+    QSet<ClipId> ids;
+    if (track >= 0 && track < m_timeline.trackCount()) {
+        for (const Clip& clip : m_timeline.track(track).clips) {
+            ids.insert(clip.id);
+        }
+    }
+    setSelection(ids);
 }
 
 void TimelineEditor::selectAdjacentClip(bool next) {

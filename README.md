@@ -3,11 +3,12 @@
 Screen recording and video editing for Windows and macOS that works like Camtasia Studio 8 (same shortcuts,
 gestures and panels). C++20, Qt 6 Widgets, own media engine on FFmpeg (LGPL).
 
-What works: Clip Bin (import, drag and drop, user groups, preview), Library with sample media, a multi-track
-timeline (split, cut/copy/paste, trim, move, ripple delete, ranges, undo/redo, snapping, track lock and enable),
-preview with sound, callouts (Text, Rectangle, Ellipse, Arrow, Highlight, Spotlight, Blur) edited on the canvas,
-projects (`*.cfproj`, recent projects, `~/Clipforge` as the default folder) and Produce to MP4 (H.264 + AAC).
-Agents can drive the open editor over MCP. Not yet: screen recording, macOS.
+What works: Clip Bin (import, drag and drop, user groups, preview), Library with generated backgrounds, title cards
+and music, a multi-track timeline (split, cut/copy/paste, trim, move, ripple delete, ranges, undo/redo, snapping,
+selection box, track context menu, track lock and enable), preview with sound, Camtasia 8-style callouts (bubbles,
+arrows, sketch motion, keystrokes, highlight, spotlight, blur) edited on the canvas, projects (`*.cfproj`, recent
+projects, `~/Clipforge` as the default folder) and Produce to MP4 (H.264 + AAC) with YouTube and YouTube Shorts
+presets. Agents can drive the open editor over MCP. Not yet: screen recording, macOS.
 
 ## Setup
 
@@ -36,11 +37,31 @@ split, delete_clips, delete_range, move_clip, trim_clip, add_callout, update_cal
 create_group, move_to_group, undo, redo, new_project, open_project, save_project, produce. There is no play tool:
 an agent never makes sound.
 
-Claude Code in this folder picks it up from `.mcp.json` (after a Release build). Anywhere else:
+![Claude Code editing a video in Clipforge over MCP](docs/media/mcp-demo.gif)
 
-```bash
-claude mcp add clipforge -- C:/Users/Repo/projects/claude/clipforge/build/windows/Release/clipforge-mcp.exe
-```
+The same as a video: [docs/media/mcp-demo.mp4](docs/media/mcp-demo.mp4) (made by `tools/mcp_demo.py`, which plays
+the agent's part and captures the window after every step).
+
+How to use it:
+
+1. Build Release (`scripts/build.sh release`). Claude Code started in this folder picks the server up from
+   `.mcp.json`; approve it when asked. Anywhere else, register it once:
+
+   ```bash
+   claude mcp add clipforge -- C:/Users/Repo/projects/claude/clipforge/build/windows/Release/clipforge-mcp.exe
+   ```
+
+2. Ask in plain words, for example:
+   - "Start a new Clipforge project and put the neon title card and the intro swirl from the Library on the
+     timeline." – Claude calls `new_project` and `add_to_timeline`; Clipforge opens if it was closed.
+   - "Add the Upbeat Pop music under it." – `add_to_timeline` on another track.
+   - "Add a speech bubble saying Welcome! for the first 4 seconds, and a red arrow pointing at the title." –
+     `add_callout` (shape, text, place, timing, colours).
+   - "Cut the intro to 3 seconds." – `split` and `delete_clips` (it reads clip ids with `get_state`).
+   - "Show me the frame at 2 seconds." – `snapshot` returns a picture Claude can look at.
+   - "Save the project as Demo and make a YouTube Short of it." – `save_project`, then `produce` with
+     `preset: "youtube_short"` (or `youtube` for 1920×1080).
+3. Every edit shows live in the window; Ctrl+Z undoes what the agent did, as if you had done it.
 
 ## Documents
 

@@ -60,6 +60,21 @@ is covered by patent pools (Via LA, formerly MPEG LA, for AVC and AAC; Access Ad
       `assets/library/README.md`.
 - [ ] Pick the licence for Clipforge itself and for the sample assets (e.g. CC0 for the samples).
 
+## Security audit (before publishing on GitHub)
+
+- [ ] Audit the whole repository and publish the report with it (e.g. `docs/security-audit.md`, plus a
+      `SECURITY.md` with how to report issues).
+- [ ] History and files: no secrets, tokens, personal paths or private media in any commit (scan with a tool such
+      as gitleaks), `.gitignore` covers `deps/`, `build/`, local settings.
+- [ ] MCP automation: the local pipe is user-only (`UserAccessOption`); check what a same-user process can do
+      through it (open/save/produce write files anywhere the user can), limit paths if needed, and document the
+      trust model (ADR 0011).
+- [ ] Untrusted input: project files (`*.cfproj` JSON), media files through FFmpeg (keep FFmpeg current, fuzz the
+      probe/decode path), Library files.
+- [ ] Dependencies: pinned versions and checksums of Qt and FFmpeg (`scripts/deps.sh`), known CVEs in those versions.
+- [ ] Build hardening: MSVC `/guard:cf`, `/DYNAMICBASE`, `/HIGHENTROPYVA`, signed binaries for releases.
+- [ ] GitHub settings: branch protection, Dependabot/secret scanning, code scanning (CodeQL for C++).
+
 ## Product
 
 - [ ] macOS: dependencies (Qt, an LGPL FFmpeg build), `.icns` icon, signing and notarisation.

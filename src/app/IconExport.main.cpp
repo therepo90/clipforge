@@ -1,13 +1,12 @@
 // Writes the application icon (drawn in code by Icons::appIcon) to an .ico file, for the Windows resource that
 // gives clipforge.exe its icon in Explorer. Run after changing the icon:
-//   clipforge-icon-export <path/to/clipforge.ico>
+//   clipforge-icon-export <path/to/clipforge.ico>     (or <preview.png> for one 512 px picture)
 
 #include "ui/Icons.h"
 
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
-#include <QGuiApplication>
 #include <QtEndian>
 
 #include <cstdio>
@@ -53,11 +52,22 @@ QByteArray icoWithSizes(const QList<int>& sizes) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    QGuiApplication application(argc, argv);
+    // No QGuiApplication: painting a QImage needs no window system, so the tool cannot fail (and, in a Debug build,
+    // pop up an abort dialog) for want of a platform plugin.
+    QCoreApplication application(argc, argv);
     const QStringList arguments = QCoreApplication::arguments();
     if (arguments.size() != 2) {
         std::fprintf(stderr, "usage: clipforge-icon-export <output.ico>\n");
         return 2;
+    }
+    // A .png path writes one large preview instead, to look at the design before replacing the icon.
+    if (arguments.at(1).endsWith(QStringLiteral(".png"), Qt::CaseInsensitive)) {
+        constexpr int kPreviewSize = 512;
+        if (!clipforge::Icons::appIconImage(kPreviewSize).save(arguments.at(1))) {
+            std::fprintf(stderr, "cannot write %s\n", qPrintable(arguments.at(1)));
+            return 1;
+        }
+        return 0;
     }
     QFile file(arguments.at(1));
     if (!file.open(QIODevice::WriteOnly) || file.write(icoWithSizes({16, 24, 32, 48, 64, 128, 256})) < 0) {

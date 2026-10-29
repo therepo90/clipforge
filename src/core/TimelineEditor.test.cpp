@@ -331,6 +331,77 @@ private slots:
 
         QCOMPARE(changed.count(), 1);
     }
+
+    void insertsATrackBelowAndMovesTheOthersUp() {
+        TimelineEditor editor;
+        const ClipId id = editor.addMedia(video(2 * kSecond), 0, 0);
+
+        editor.insertTrack(0);
+
+        QCOMPARE(editor.timeline().trackCount(), 2);
+        QCOMPARE(editor.timeline().trackOf(id), 1);
+        editor.undo();
+        QCOMPARE(editor.timeline().trackOf(id), 0);
+    }
+
+    void removesATrackWithItsClipsInOneUndoStep() {
+        TimelineEditor editor;
+        editor.addMedia(video(2 * kSecond), 0, 0);
+        const ClipId upper = editor.addMedia(video(2 * kSecond), 1, 0);
+
+        editor.removeTrack(1);
+
+        QCOMPARE(editor.timeline().trackCount(), 1);
+        QVERIFY(editor.timeline().clip(upper) == nullptr);
+        editor.undo();
+        QVERIFY(editor.timeline().clip(upper) != nullptr);
+    }
+
+    void keepsOneTrackWhenTheLastIsRemoved() {
+        TimelineEditor editor;
+        editor.addMedia(video(2 * kSecond), 0, 0);
+
+        editor.removeTrack(0);
+
+        QCOMPARE(editor.timeline().trackCount(), 1);
+        QVERIFY(editor.timeline().clipIds().isEmpty());
+    }
+
+    void removesOnlyEmptyTracks() {
+        TimelineEditor editor;
+        editor.addTrack();
+        editor.addTrack();
+        const ClipId id = editor.addMedia(video(2 * kSecond), 1, 0);
+
+        editor.removeEmptyTracks();
+
+        QCOMPARE(editor.timeline().trackCount(), 1);
+        QCOMPARE(editor.timeline().trackOf(id), 0);
+    }
+
+    void renamesATrack() {
+        TimelineEditor editor;
+
+        editor.renameTrack(0, QStringLiteral("  Voice  "));
+
+        QCOMPARE(editor.timeline().trackName(0), QStringLiteral("Voice"));
+        editor.undo();
+        QCOMPARE(editor.timeline().trackName(0), QStringLiteral("Track 1"));
+    }
+
+    void selectsSeveralClipsButNotLockedOnes() {
+        TimelineEditor editor;
+        const ClipId first = editor.addMedia(video(2 * kSecond), 0, 0);
+        const ClipId second = editor.addMedia(video(2 * kSecond), 0, 3 * kSecond);
+        const ClipId locked = editor.addMedia(video(2 * kSecond), 1, 0);
+        editor.setTrackLocked(1, true);
+
+        editor.setSelection({first, second, locked});
+
+        QCOMPARE(editor.selection(), (QSet<ClipId>{first, second}));
+        editor.selectTrack(0);
+        QCOMPARE(editor.selection(), (QSet<ClipId>{first, second}));
+    }
 };
 
 QTEST_GUILESS_MAIN(TimelineEditorTest)

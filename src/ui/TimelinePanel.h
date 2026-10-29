@@ -26,6 +26,8 @@ public:
     void setEditActions(QAction* undo, QAction* redo, QAction* cut, QAction* split, QAction* copy, QAction* paste);
     // The magnet button on the toolbar.
     void setSnapAction(QAction* snapping);
+    // What right-clicking a clip offers; nullptr entries become separators.
+    void setClipMenuActions(const QList<QAction*>& actions);
 
     void zoomIn();
     void zoomOut();
@@ -44,6 +46,7 @@ private:
     TimelineView* m_view = nullptr;
     QSlider* m_zoom = nullptr;
     QScrollBar* m_horizontalScroll = nullptr;
+    QScrollBar* m_verticalScroll = nullptr;
     QList<QToolButton*> m_editButtons;
     QToolButton* m_snapButton = nullptr;
 };

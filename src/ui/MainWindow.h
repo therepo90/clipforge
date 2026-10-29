@@ -3,6 +3,7 @@
 #include "core/Playback.h"
 #include "core/TimelineEditor.h"
 #include "media/AudioOutput.h"
+#include "media/MediaModels.h"
 #include "media/MediaProbe.h"
 #include "media/ThumbnailCache.h"
 #include "media/WaveformCache.h"
@@ -127,7 +128,7 @@ private:
     void removeUnusedMedia();
     void produce();
     // Produce's output size and frame rate for a file at path.
-    ExportSettings productionSettings(const QString& path, int maxShorterSide) const;
+    ExportSettings productionSettings(const QString& path, ProducePreset preset) const;
     // Renders the timeline on a worker while the event loop runs; with showProgress, a progress dialog that can
     // cancel.
     ExportResult runProduction(const ExportSettings& settings, bool showProgress);

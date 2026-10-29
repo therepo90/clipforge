@@ -22,6 +22,15 @@ private slots:
         QVERIFY(result.info->durationUs <= 2'100'000);
     }
 
+    void readsAJpegAsAStillWithoutDuration() {
+        const auto result = MediaProbe().probe(fixture("still-320x180.jpg"));
+
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        // FFmpeg gives a JPEG the length of one frame; a still has none, so it can be stretched like a PNG.
+        QCOMPARE(result.info->durationUs, std::int64_t{0});
+        QCOMPARE(result.info->video->width, 320);
+    }
+
     void readsTheVideoStream() {
         const auto result = MediaProbe().probe(fixture("testsrc-2s-320x240.mp4"));
 

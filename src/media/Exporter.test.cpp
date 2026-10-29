@@ -97,6 +97,28 @@ private slots:
         QVERIFY(!Exporter::run(empty, ExportSettings{QStringLiteral("x.mp4"), QSize(320, 240), 30}, {}).ok());
     }
 
+    void producesAVerticalFrameAroundAWideCanvas() {
+        TimelineEditor editor;
+        useCase(editor);
+        QTemporaryDir directory;
+        ExportSettings settings{directory.filePath(QStringLiteral("short.mp4")), QSize(180, 320), 30, {QStringLiteral("mpeg4")}};
+        settings.canvasSize = QSize(180, 136);
+        settings.videoBitRate = 400'000;
+
+        const ExportResult result = Exporter::run(editor.timeline(), settings, {});
+
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        const ProbeResult produced = MediaProbe().probe(settings.path);
+        QVERIFY2(produced.ok(), qPrintable(produced.error));
+        QCOMPARE(produced.info->video->width, 180);
+        QCOMPARE(produced.info->video->height, 320);
+        // Above the canvas is the blurred copy of the test picture, not black.
+        FrameDecoder decoder;
+        QVERIFY(decoder.open(settings.path).isEmpty());
+        const QImage frame = decoder.frameAt(500'000, {}).frame->image;
+        QVERIFY2(qGray(frame.pixel(90, 30)) > 20, qPrintable(QString::number(qGray(frame.pixel(90, 30)))));
+    }
+
     void scalesTheCanvasToThePresetKeepingEvenSides() {
         QCOMPARE(Exporter::outputSize(QSize(1080, 1920), 720), QSize(720, 1280));
         QCOMPARE(Exporter::outputSize(QSize(1080, 1920), 1080), QSize(1080, 1920));

@@ -64,6 +64,14 @@ public:
         }
         return index;
     }
+
+    // Whether the file is a single picture (JPEG, PNG, BMP...): opened by the image2 demuxer or one of the
+    // *_pipe image demuxers. Animated formats (GIF, animated WebP) have their own demuxers and are video.
+    // image2 gives a picture the duration of one frame and, once seeked, reads nothing more.
+    static bool isStill(const AVFormatContext* context) {
+        const QLatin1StringView demuxer(context->iformat->name);
+        return demuxer == QLatin1StringView("image2") || demuxer.endsWith(QLatin1StringView("_pipe"));
+    }
 };
 
 } // namespace clipforge::ffmpeg

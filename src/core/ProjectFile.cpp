@@ -25,6 +25,7 @@ constexpr auto clipBin = "clipBin";
 constexpr auto groups = "clipBinGroups";
 constexpr auto collapsed = "collapsed";
 constexpr auto tracks = "tracks";
+constexpr auto trackName = "name";
 constexpr auto locked = "locked";
 constexpr auto enabled = "enabled";
 constexpr auto callout = "callout";
@@ -43,6 +44,9 @@ constexpr auto borderWidth = "borderWidth";
 constexpr auto strength = "strength";
 constexpr auto fadeIn = "fadeInUs";
 constexpr auto fadeOut = "fadeOutUs";
+constexpr auto shadow = "shadow";
+constexpr auto gradient = "gradient";
+constexpr auto tail = "tail";
 constexpr auto clips = "clips";
 constexpr auto id = "id";
 constexpr auto kind = "kind";
@@ -96,6 +100,9 @@ QJsonObject calloutToJson(const CalloutStyle& style) {
         {key::strength, style.strength},
         {key::fadeIn, static_cast<qint64>(style.fadeInUs)},
         {key::fadeOut, static_cast<qint64>(style.fadeOutUs)},
+        {key::shadow, style.shadow},
+        {key::gradient, style.gradient},
+        {key::tail, QJsonArray{style.tail.x(), style.tail.y()}},
     };
 }
 
@@ -124,6 +131,11 @@ CalloutStyle calloutFromJson(const QJsonObject& object) {
     style.strength = object.value(QLatin1String(key::strength)).toDouble(style.strength);
     style.fadeInUs = object.contains(QLatin1String(key::fadeIn)) ? number(object, key::fadeIn) : style.fadeInUs;
     style.fadeOutUs = object.contains(QLatin1String(key::fadeOut)) ? number(object, key::fadeOut) : style.fadeOutUs;
+    style.shadow = object.value(QLatin1String(key::shadow)).toBool(style.shadow);
+    style.gradient = object.value(QLatin1String(key::gradient)).toBool(style.gradient);
+    if (const QJsonArray tail = object.value(QLatin1String(key::tail)).toArray(); tail.size() == 2) {
+        style.tail = QPointF(tail.at(0).toDouble(), tail.at(1).toDouble());
+    }
     return style;
 }
 
@@ -171,7 +183,10 @@ QString ProjectFile::save(const QString& path, const ProjectData& project) {
             }
             clips.append(object);
         }
-        tracks.append(QJsonObject{{key::locked, timeline.track(index).locked}, {key::enabled, timeline.track(index).enabled}, {key::clips, clips}});
+        tracks.append(QJsonObject{{key::trackName, timeline.track(index).name},
+                                  {key::locked, timeline.track(index).locked},
+                                  {key::enabled, timeline.track(index).enabled},
+                                  {key::clips, clips}});
     }
     const QJsonObject root{
         {key::format, kFormatName},
@@ -257,6 +272,7 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
                 return std::nullopt;
             }
         }
+        project.timeline.setTrackName(index, track.value(QLatin1String(key::trackName)).toString());
         project.timeline.setTrackLocked(index, track.value(QLatin1String(key::locked)).toBool());
         project.timeline.setTrackEnabled(index, track.value(QLatin1String(key::enabled)).toBool(true));
     }

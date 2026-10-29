@@ -4,6 +4,7 @@
 #include "core/ProjectFile.h"
 #include "media/Exporter.h"
 #include "media/FrameRenderer.h"
+#include "media/ProducePresets.h"
 #include "ui/AutomationController.h"
 #include "ui/CalloutsPanel.h"
 #include "ui/ClipBinPanel.h"
@@ -113,10 +114,10 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     m_tools->addPage(tr("Library"), Icons::icon(IconKind::Library), tr("Library: ready-made backgrounds, intros, music and sounds"),
                      m_library);
     m_tools->addPage(tr("Callouts"), Icons::icon(IconKind::Callouts), tr("Callouts: text over the video (C)"), m_callouts);
+    // Zoom-n-Pan, Cursor Effects, Visual Properties and Voice Narration stay out until they work (owner's call).
     const std::pair<QString, IconKind> otherTools[] = {
-        {tr("Zoom-n-Pan"), IconKind::ZoomPan},           {tr("Audio"), IconKind::Audio},
-        {tr("Transitions"), IconKind::Transitions},      {tr("Cursor Effects"), IconKind::CursorEffects},
-        {tr("Visual Properties"), IconKind::VisualProperties}, {tr("Voice Narration"), IconKind::VoiceNarration},
+        {tr("Audio"), IconKind::Audio},
+        {tr("Transitions"), IconKind::Transitions},
     };
     for (const auto& [tool, icon] : otherTools) {
         m_tools->addPage(tool, Icons::icon(icon), tr("%1 (not implemented yet)").arg(tool), notImplementedPage(tool, icon));
@@ -308,6 +309,7 @@ void MainWindow::createMenus() {
     edit->addAction(makeAction(editGroup, tr("Split all"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)}, [this] { m_editor.splitAll(); }));
     m_timelinePanel->setEditActions(m_actions.undo, m_actions.redo, m_actions.cut, m_actions.split, m_actions.copy,
                                     m_actions.paste);
+    m_timelinePanel->setClipMenuActions({m_actions.cut, m_actions.copy, m_actions.paste, m_actions.remove, nullptr, m_actions.split});
 
     QMenu* view = menuBar()->addMenu(tr("&View"));
     view->addAction(makeAction(viewGroup, tr("Zoom in"), {QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal)},
@@ -813,7 +815,7 @@ void MainWindow::produce() {
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    const ExportSettings settings = productionSettings(dialog.outputPath(), dialog.maxShorterSide());
+    const ExportSettings settings = productionSettings(dialog.outputPath(), dialog.preset());
     const ExportResult result = runProduction(settings, true);
     if (result.cancelled) {
         statusBar()->showMessage(tr("Production cancelled"), kStatusMessageMs);
@@ -828,11 +830,9 @@ void MainWindow::produce() {
     }
 }
 
-ExportSettings MainWindow::productionSettings(const QString& path, int maxShorterSide) const {
+ExportSettings MainWindow::productionSettings(const QString& path, ProducePreset preset) const {
     const QSize canvas = m_editor.timeline().canvasSize().isEmpty() ? QSize(1280, 720) : m_editor.timeline().canvasSize();
-    ExportSettings settings;
-    settings.path = path;
-    settings.size = Exporter::outputSize(canvas, maxShorterSide);
+    ExportSettings settings = ProducePresets::settings(preset, canvas, path);
     settings.framesPerSecond = TimelineEditor::kFramesPerSecond;
     return settings;
 }

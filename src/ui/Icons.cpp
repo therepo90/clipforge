@@ -6,7 +6,9 @@
 #include <QPainterPath>
 #include <QPixmap>
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <tuple>
 
 namespace clipforge {
@@ -314,43 +316,95 @@ QImage Icons::appIconImage(int size) {
     image.fill(Qt::transparent);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
-    // Everything is laid out on a 100 × 100 grid.
+    // Everything is laid out on a 100 × 100 grid. The look is a comic-book play button racing to the right: laser
+    // speed lines trail behind it and a laser ring orbits it, thick black ink outlines, red/cyan/magenta/yellow.
     p.scale(size / 100.0, size / 100.0);
+    const QColor ink(0x14, 0x12, 0x1c);
+    const QPointF button(57, 50);
+    constexpr double kButtonRadius = 27.0;
+    const bool detailed = size >= 32;
 
-    QPainterPath tile;
-    tile.addRoundedRect(QRectF(4, 4, 92, 92), 22, 22);
-    QLinearGradient background(QPointF(4, 4), QPointF(96, 96));
-    background.setColorAt(0, QColor(0x3b, 0x8e, 0xea));
-    background.setColorAt(1, QColor(0x6a, 0x3f, 0xd1));
-    p.fillPath(tile, background);
-    QLinearGradient shine(QPointF(0, 4), QPointF(0, 50));
-    shine.setColorAt(0, QColor(255, 255, 255, 60));
-    shine.setColorAt(1, QColor(255, 255, 255, 0));
-    p.fillPath(tile, shine);
+    // A laser line: a wide soft glow under a thin bright core.
+    const auto laser = [&p](const QPainterPath& path, const QColor& colour, double width) {
+        QColor glow = colour;
+        glow.setAlpha(90);
+        p.strokePath(path, QPen(glow, width * 2.6, Qt::SolidLine, Qt::RoundCap));
+        p.strokePath(path, QPen(colour, width, Qt::SolidLine, Qt::RoundCap));
+        p.strokePath(path, QPen(QColor(255, 255, 255, 220), width * 0.35, Qt::SolidLine, Qt::RoundCap));
+    };
 
-    // Two timeline tracks: a video clip and a sound clip.
+    // Speed lines trailing to the left of the button.
+    const QColor cyan(0x2e, 0xe6, 0xff);
+    const QColor magenta(0xff, 0x3d, 0xc8);
+    const QColor yellow(0xff, 0xd2, 0x2e);
+    const struct {
+        double y, from, to;
+        QColor colour;
+    } streaks[] = {{28, 24, 40, magenta}, {38, 4, 34, cyan}, {48, 14, 32, yellow}, {58, 6, 32, magenta}};
+    for (const auto& streak : streaks) {
+        QPainterPath line(QPointF(streak.from, streak.y));
+        line.lineTo(streak.to, streak.y);
+        laser(line, streak.colour, detailed ? 3.2 : 4.5);
+    }
+
+    // The laser ring around the button, tilted; its back half passes behind the button, its front half in front.
+    QTransform orbit;
+    orbit.translate(button.x() - 2, button.y() + 8);
+    orbit.rotate(-15);
+    const QRectF ring(-42, -12, 84, 24);
+    QPainterPath back;
+    back.arcMoveTo(ring, 0);
+    back.arcTo(ring, 0, 180);
+    QPainterPath front;
+    front.arcMoveTo(ring, 180);
+    front.arcTo(ring, 180, 180);
+    laser(orbit.map(back), cyan, 3.0);
+
+    // The play button: a red disc in ink outline with a drop shadow, halftone dots and a comic shine.
     p.setPen(Qt::NoPen);
-    p.setBrush(QColor(255, 255, 255, 235));
-    p.drawRoundedRect(QRectF(16, 62, 44, 9), 4.5, 4.5);
-    p.setBrush(QColor(0x8d, 0xe0, 0x9f));
-    p.drawRoundedRect(QRectF(30, 76, 52, 9), 4.5, 4.5);
+    p.setBrush(ink);
+    p.drawEllipse(button + QPointF(3.2, 3.2), kButtonRadius, kButtonRadius);
+    QRadialGradient red(button - QPointF(9, 10), kButtonRadius * 1.5);
+    red.setColorAt(0, QColor(0xff, 0x5a, 0x4f));
+    red.setColorAt(1, QColor(0xc4, 0x16, 0x2a));
+    p.setBrush(red);
+    p.drawEllipse(button, kButtonRadius, kButtonRadius);
+    if (detailed) {
+        QPainterPath disc;
+        disc.addEllipse(button, kButtonRadius, kButtonRadius);
+        p.save();
+        p.setClipPath(disc);
+        p.setBrush(QColor(0x7a, 0x06, 0x18, 120));
+        constexpr double kDotSpacing = 4.6;
+        for (double y = 20; y < 82; y += kDotSpacing) {
+            for (double x = 28 + std::fmod(y, 2 * kDotSpacing) / 2; x < 88; x += kDotSpacing) {
+                const double radius = 1.5 * std::clamp((x + y - 112) / 50.0, 0.0, 1.0);
+                if (radius > 0.2) {
+                    p.drawEllipse(QPointF(x, y), radius, radius);
+                }
+            }
+        }
+        p.restore();
+    }
+    p.setBrush(Qt::NoBrush);
+    p.setPen(QPen(ink, 3.8));
+    p.drawEllipse(button, kButtonRadius, kButtonRadius);
+    if (detailed) {
+        p.setPen(QPen(QColor(255, 255, 255, 190), 2.4, Qt::SolidLine, Qt::RoundCap));
+        p.drawArc(QRectF(button.x() - 21, button.y() - 21, 42, 42), 105 * 16, 55 * 16);
+    }
 
-    // The play button, with a soft shadow.
+    // The play triangle with rounded corners, white in ink outline.
     QPainterPath play;
-    play.moveTo(36, 18);
-    play.lineTo(36, 52);
-    play.lineTo(64, 35);
+    play.moveTo(button + QPointF(-8, -15));
+    play.lineTo(button + QPointF(15, 0));
+    play.lineTo(button + QPointF(-8, 15));
     play.closeSubpath();
-    p.fillPath(play.translated(1.5, 2), QColor(0, 0, 0, 60));
+    p.strokePath(play, QPen(ink, 7.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.strokePath(play, QPen(Qt::white, 3.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     p.fillPath(play, Qt::white);
 
-    // The playhead crossing the tracks.
-    const QColor playhead(0xff, 0xcf, 0x40);
-    p.setPen(QPen(playhead, 3.5, Qt::SolidLine, Qt::RoundCap));
-    p.drawLine(QPointF(72, 20), QPointF(72, 88));
-    p.setPen(Qt::NoPen);
-    p.setBrush(playhead);
-    p.drawEllipse(QPointF(72, 17), 6, 6);
+    laser(orbit.map(front), cyan, 3.0);
     return image;
 }
 

@@ -15,6 +15,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QListWidget>
+#include <QMenu>
 #include <QUuid>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QMimeData>
@@ -414,19 +415,21 @@ private slots:
 
     void addsLibraryMediaToTheTimelineAndClipBin() {
         QTemporaryDir settings;
-        // The fixtures folder stands in for the Library: one video, one file that is not media.
+        // The fixtures folder stands in for the Library: one video, one still, one file that is not media.
         MainWindow window{MainWindowOptions{.audioOutput = false,
                                             .settingsFile = settings.filePath(QStringLiteral("settings.ini")),
                                             .libraryFolder = QStringLiteral(CLIPFORGE_FIXTURES_DIR)}};
         auto* library = window.findChild<LibraryPanel*>();
-        QCOMPARE(library->paths().size(), 1);
+        QCOMPARE(library->paths().size(), 2);
+        const QString video = fixture("testsrc-2s-320x240.mp4");
+        QVERIFY(library->paths().contains(video));
         auto* view = window.findChild<TimelineView*>();
         window.resize(1600, 900);
         window.show();
 
         QByteArray payload;
         QDataStream stream(&payload, QIODevice::WriteOnly);
-        stream << library->paths().first() << qint64{2 * kSecond};
+        stream << video << qint64{2 * kSecond};
         QMimeData mime;
         mime.setData(QString::fromLatin1(TimelineView::kMediaMimeType), payload);
         const QPoint at = view->trackPoint(0, 0);
@@ -447,6 +450,69 @@ private slots:
         editor.key(Qt::Key_Right, Qt::ControlModifier);
 
         QCOMPARE(editor.window.editor().playheadUs(), 33'334);
+    }
+
+    void movesThePlayheadByClickingEmptyTrackSpace() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->trackPoint(5 * kSecond, 0));
+
+        QVERIFY(std::abs(editor.window.editor().playheadUs() - 5 * kSecond) < kSecond / 10);
+        QVERIFY(editor.window.editor().selection().isEmpty());
+    }
+
+    void selectsSeveralClipsWithASelectionBox() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        const QString clip = fixture("testsrc-2s-320x240.mp4");
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", clip}, {"start_seconds", 0}});
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", clip}, {"start_seconds", 3}});
+        const std::int64_t playhead = editor.window.editor().playheadUs();
+
+        editor.drag(editor.view->trackPoint(6 * kSecond, 0), editor.view->trackPoint(kSecond, 0) + QPoint(0, 10));
+
+        QCOMPARE(editor.window.editor().selection().size(), 2);
+        QCOMPARE(editor.window.editor().playheadUs(), playhead);
+    }
+
+    void keepsTheRulerInReachWhenTracksScroll() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        for (int index = 0; index < 10; ++index) {
+            agent.execute(QStringLiteral("add_track"), {});
+        }
+        QVERIFY(editor.view->maxScrollY() > 0);
+
+        editor.view->setScrollY(editor.view->maxScrollY());
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->rulerPoint(3 * kSecond));
+
+        QVERIFY(std::abs(editor.window.editor().playheadUs() - 3 * kSecond) < kSecond / 10);
+        // Track 1 has scrolled away below; the top track sits right under the ruler.
+        QVERIFY(editor.view->trackPoint(0, 0).y() > editor.view->height());
+        QVERIFY(editor.view->trackPoint(0, editor.timeline().trackCount() - 1).y() > editor.view->rulerPoint(0).y());
+    }
+
+    void removesAndInsertsTracksFromTheTrackMenu() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        agent.execute(QStringLiteral("add_track"), {});
+        const int tracks = editor.timeline().trackCount();
+        const auto trigger = [&](int track, const QString& text) {
+            std::unique_ptr<QMenu> menu(editor.view->trackMenu(track));
+            for (QAction* action : menu->actions()) {
+                if (action->text() == text) {
+                    action->trigger();
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        QVERIFY(trigger(1, QStringLiteral("Remove track")));
+        QCOMPARE(editor.timeline().trackCount(), tracks - 1);
+        QVERIFY(trigger(0, QStringLiteral("Insert track above")));
+        QCOMPARE(editor.timeline().trackCount(), tracks);
     }
 
     // Automation: what an agent does through clipforge-mcp lands in the same editor as the user's edits.
@@ -555,6 +621,21 @@ private slots:
         QVERIFY(!editor.window.hasUnsavedChanges());
         QVERIFY2(produced.ok(), qPrintable(produced.error));
         QVERIFY(QFileInfo(out.filePath(QStringLiteral("a.mp4"))).size() > 0);
+    }
+
+    void agentProducesAYouTubeShort() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        QTemporaryDir out;
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", fixture("testsrc-2s-320x240.mp4")}});
+
+        const AutomationResult produced =
+            agent.execute(QStringLiteral("produce"), {{"path", out.filePath(QStringLiteral("short.mp4"))}, {"preset", "youtube_short"}});
+
+        QVERIFY2(produced.ok(), qPrintable(produced.error));
+        QCOMPARE(produced.value["width"].toInt(), 1080);
+        QCOMPARE(produced.value["height"].toInt(), 1920);
+        QVERIFY(agent.execute(QStringLiteral("produce"), {{"preset", "tiktok"}}).error.contains(QStringLiteral("tiktok")));
     }
 
     void agentGetsErrorsItCanReadForBadCalls() {

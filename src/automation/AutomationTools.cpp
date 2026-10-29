@@ -1,5 +1,7 @@
 #include "automation/AutomationTools.h"
 
+#include "core/Callouts.h"
+
 #include <QJsonObject>
 #include <QStringList>
 #include <QtGlobal>
@@ -31,7 +33,7 @@ QJsonObject tool(const QString& name, const QString& description, const QJsonObj
 // The look of a callout, shared by add_callout and update_callout.
 QJsonObject calloutProperties(bool forUpdate) {
     QJsonObject properties{
-        {"text", string("Text shown in Text, Rectangle and Ellipse callouts")},
+        {"text", string("Text shown in shapes with text, bubbles and keystrokes (e.g. \"Ctrl + S\")")},
         {"x", number("Left edge as a fraction of the canvas width (0..1)")},
         {"y", number("Top edge as a fraction of the canvas height (0..1)")},
         {"width", number("Width as a fraction of the canvas width")},
@@ -45,15 +47,21 @@ QJsonObject calloutProperties(bool forUpdate) {
         {"border_color", string("Border colour, #RRGGBB or #AARRGGBB")},
         {"border_width", number("Border or arrow thickness as a fraction of the canvas's shorter side (e.g. 0.006)")},
         {"strength", number("0..1: how strongly Blur blurs or Spotlight darkens")},
+        {"shadow", boolean("Soft drop shadow")},
+        {"gradient", boolean("Glossy gradient fill")},
+        {"tail_x", number("Speech/thought bubble: where the tail points, in callout widths from its left edge")},
+        {"tail_y", number("Speech/thought bubble: where the tail points, in callout heights from its top edge")},
         {"fade_in_seconds", number("Fade-in length")},
         {"fade_out_seconds", number("Fade-out length")},
         {"start_seconds", number("Where on the timeline it starts")},
         {"duration_seconds", number("How long it shows")},
     };
     if (!forUpdate) {
-        properties.insert("shape", QJsonObject{{"type", "string"},
-                                               {"enum", QJsonArray{"Text", "Rectangle", "Ellipse", "Arrow", "Highlight", "Spotlight", "Blur"}},
-                                               {"description", "The callout tool"}});
+        QJsonArray shapes;
+        for (const CalloutShape shape : Callouts::all()) {
+            shapes.append(Callouts::name(shape));
+        }
+        properties.insert("shape", QJsonObject{{"type", "string"}, {"enum", shapes}, {"description", "The callout tool"}});
     }
     return properties;
 }
@@ -90,7 +98,8 @@ QJsonArray AutomationTools::definitions() {
         tool("trim_clip", "Trims a clip to new start and/or end times on the timeline (within its media).",
              {{"clip_id", integer("The clip")}, {"start_seconds", number("New start")}, {"end_seconds", number("New end")}}, {"clip_id"}),
         tool("add_callout",
-             "Adds a callout (Text, Rectangle, Ellipse, Arrow, Highlight, Spotlight or Blur) over the video. Blur hides what is under it.",
+             "Adds a callout over the video: a shape with text, a speech or thought bubble, an arrow, a sketch that "
+             "draws itself on, a keystroke, or a Highlight, Spotlight or Blur effect. Blur hides what is under it.",
              calloutProperties(false), {"shape"}),
         tool("update_callout", "Changes a callout's text, look, place on the canvas or timing.",
              [] {
@@ -114,8 +123,12 @@ QJsonArray AutomationTools::definitions() {
         tool("save_project", "Saves the project (to its file, the given path, or ~/Clipforge/<name>.cfproj).",
              {{"path", string("Where to save (optional)")}}),
         tool("produce",
-             "Renders the timeline to an MP4 (H.264 + AAC) and returns its path. Default: ~/Clipforge/<project name>.mp4 at up to 1080p.",
-             {{"path", string("Output .mp4 (optional)")}, {"max_shorter_side", integer("1080, 720 or 480 (default 1080)")}}),
+             "Renders the timeline to an MP4 (H.264 + AAC) and returns its path. Default: ~/Clipforge/<project name>.mp4 at up to "
+             "1080p. Presets youtube (1920x1080) and youtube_short (1080x1920 vertical) fit a project of another shape over a "
+             "blurred copy of itself.",
+             {{"path", string("Output .mp4 (optional)")},
+              {"preset", string("youtube, youtube_short, mp4_1080, mp4_720 or mp4_480 (default mp4_1080)")},
+              {"max_shorter_side", integer("Instead of preset: 1080, 720 or 480")}}),
     };
 }
 

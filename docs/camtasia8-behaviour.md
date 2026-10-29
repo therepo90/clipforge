@@ -17,7 +17,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Import media | Ctrl+I | ✔ |
 | Export audio as | Ctrl+D | ✘ |
 | Export frame as | Ctrl+F | ✘ |
-| Produce and share | Ctrl+P | ◐ MP4 presets only |
+| Produce and share | Ctrl+P | ◐ presets: YouTube video 1920×1080, YouTube Short 1080×1920 (other shapes fitted over a blurred copy), MP4 up to 1080/720/480p |
 | Record the screen | Ctrl+R (Tools) | ✘ |
 
 ## Timeline functions (Edit menu)
@@ -42,7 +42,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Extend range selection | Shift+Left / Shift+Right | Moves the green (in) / red (out) handle | ✔ |
 | Toggle Clip Bin / Library | Ctrl+B | | ✘ |
 | Extend frame | E (Alt+drag clip end) | Freezes the last frame | ✘ |
-| Callout | C | Text callout at the playhead, 5 s | ✔ (Callouts tab: Text, Rectangle, Ellipse, Arrow, Highlight, Spotlight, Blur; styles, fades) |
+| Callout | C | Text callout at the playhead, 5 s | ✔ (Callouts tab gallery like Camtasia 8: text, rectangle, ellipse, speech and thought bubbles with a draggable tail, arrow, sketch-motion arrow/circle/rectangle, highlight, spotlight, blur, keystroke; themes, shadow, glossy fill, fades) |
 | Caption / Quiz / Transition / Visual animation / Marker | A / Q / T / Z / M | | ✘ |
 
 ## Playback (Play menu)
@@ -83,6 +83,11 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Shift+drag clip end | Ripple trim | ✔ |
 | Alt+drag clip end | Extend frame | ✘ |
 | Drag playhead / click ruler | Move the playhead | ✔ |
+| Click empty track space | Moves the playhead there, clears the selection | ✔ |
+| Drag on empty track space | Selection box (Ctrl/Shift add to the selection) | ✔ |
+| Scroll the tracks | The ruler with the playhead head and its handles stays in view | ✔ |
+| Right-click a track | Insert track above/below, Remove track, Remove all empty tracks, Rename, Select all media on track, Lock, Disable | ✔ |
+| Right-click a clip | Cut, Copy, Paste, Delete, Split, Select all media on track | ✔ |
 | Drag green / red handle | Playhead selection (in / out point) | ✔ |
 | Shift+drag playhead | Ripple move at playhead | ✘ |
 | Drag from Clip Bin | Adds the clip where it is dropped; above the top track creates a track | ✔ |
@@ -103,9 +108,11 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 - File › Recent projects, default folder `~/Clipforge`, File › Open the Clipforge folder.
 - Production complete: Open folder / Play video.
 - Agents drive the app over MCP (`clipforge-mcp`, ADR 0011).
+- YouTube presets that fit any project shape into the frame (ADR 0012); the Library's art and music are generated.
 
 ## Not covered yet
 
 Audio while scrubbing, volume and the Audio tab, recording, the editing dimensions dialog shown on the first drop
 (the first video sets the canvas instead), Ctrl+B (Clip Bin / Library toggle), Zoom-n-Pan, Transitions, Cursor
-Effects, Visual Properties, Voice Narration, captions, quizzes, markers, extend frame, stitch.
+Effects, Visual Properties, Voice Narration (the last four tabs are hidden until they work), captions, quizzes,
+markers, extend frame, stitch.

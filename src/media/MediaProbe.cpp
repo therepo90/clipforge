@@ -53,6 +53,10 @@ ProbeResult MediaProbe::probe(const QString& path) const {
     if (!info.video && !info.audio) {
         return failure(QStringLiteral("%1 has no audio or video stream").arg(path));
     }
+    // A picture is a still with no length of its own, however it was opened (image2 gives a JPEG one frame's 0.04 s).
+    if (!info.audio && ffmpeg::Streams::isStill(context.get())) {
+        info.durationUs = 0;
+    }
     return ProbeResult{info, {}};
 }
 

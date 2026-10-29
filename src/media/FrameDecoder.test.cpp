@@ -17,6 +17,29 @@ class FrameDecoderTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void decodesAStillJpegAtItsStart() {
+        FrameDecoder decoder;
+        QVERIFY(decoder.open(fixture("still-320x180.jpg")).isEmpty());
+
+        const auto result = decoder.frameAt(0, {});
+
+        QVERIFY2(result.ok(), qPrintable(result.error));
+        QCOMPARE(result.frame->image.size(), QSize(320, 180));
+    }
+
+    void showsAStillJpegAtAnyPosition() {
+        // A still stretched on the timeline is asked for frames far past its single picture.
+        FrameDecoder decoder;
+        QVERIFY(decoder.open(fixture("still-320x180.jpg")).isEmpty());
+
+        const auto later = decoder.frameAt(3'000'000, {});
+        const auto again = decoder.frameAt(500'000, {});
+
+        QVERIFY2(later.ok(), qPrintable(later.error));
+        QVERIFY2(again.ok(), qPrintable(again.error));
+        QCOMPARE(later.frame->image, again.frame->image);
+    }
+
     void decodesTheFrameShownAtAPosition() {
         FrameDecoder decoder;
         QVERIFY(decoder.open(fixture("testsrc-2s-320x240.mp4")).isEmpty());

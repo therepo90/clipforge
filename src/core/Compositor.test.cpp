@@ -32,6 +32,23 @@ Clip callout(CalloutShape shape, QRectF rect) {
 
 int grey(const QImage& image, int x, int y) { return qGray(image.pixel(x, y)); }
 
+// How many pixels differ from the plain grey frame (what a callout changed).
+int changedPixels(const QImage& image) {
+    int changed = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            changed += qAbs(grey(image, x, y) - 128) > 8 ? 1 : 0;
+        }
+    }
+    return changed;
+}
+
+QImage plainGrey() {
+    QImage frame(kCanvas, QImage::Format_RGBA8888);
+    frame.fill(QColor(128, 128, 128));
+    return frame;
+}
+
 } // namespace
 
 class CompositorTest : public QObject {
@@ -88,6 +105,79 @@ private slots:
         const QImage half = Compositor::render(kCanvas, black, {box}, 500'000);
 
         QVERIFY(grey(half, 100, 50) > 100 && grey(half, 100, 50) < 160);
+    }
+
+    void drawsEveryToolOverAPlainFrame() {
+        // Every tool but the effects leaves a mark on a flat grey picture (blur changes nothing on a flat one).
+        for (const CalloutShape shape : Callouts::all()) {
+            if (shape == CalloutShape::Blur) {
+                continue;
+            }
+            Clip clip = callout(shape, Callouts::defaults(shape).rect);
+            clip.text = Callouts::defaultText(shape);
+            const QImage drawn = Compositor::render(kCanvas, plainGrey(), {clip}, 2'000'000);
+            QVERIFY2(changedPixels(drawn) > 30, qPrintable(Callouts::name(shape)));
+        }
+    }
+
+    void drawsNothingOfASketchBeforeItStarts() {
+        const Clip sketch = callout(CalloutShape::SketchCircle, {0.2, 0.2, 0.6, 0.6});
+
+        QCOMPARE(changedPixels(Compositor::render(kCanvas, plainGrey(), {sketch}, 0)), 0);
+        const int half = changedPixels(Compositor::render(kCanvas, plainGrey(), {sketch}, Callouts::kSketchDrawUs / 2));
+        const int whole = changedPixels(Compositor::render(kCanvas, plainGrey(), {sketch}, Callouts::kSketchDrawUs));
+        QVERIFY2(half > 0 && half < whole, qPrintable(QStringLiteral("%1 / %2").arg(half).arg(whole)));
+    }
+
+    void pointsABubbleTailWhereItIsSet() {
+        CalloutStyle style = Callouts::defaults(CalloutShape::SpeechBubble);
+        style.rect = {0.1, 0.1, 0.4, 0.2};
+        style.tail = {0.5, 2.0};
+
+        // Half the bubble's width across, two of its heights down, on a 200x100 canvas.
+        QCOMPARE(Compositor::tailPoint(style, QRectF(0, 0, 200, 100)), QPointF(60, 50));
+    }
+
+    void fitsAWideCanvasInATallFrameOverABlurredCopy() {
+        QImage wide(QSize(160, 90), QImage::Format_RGBA8888);
+        wide.fill(Qt::white);
+
+        const QImage frame = Compositor::fillFrame(wide, QSize(90, 160));
+
+        QCOMPARE(frame.size(), QSize(90, 160));
+        // The canvas in the middle stays as it is; above it is the dimmed copy, not black and not full white.
+        QCOMPARE(grey(frame, 45, 80), 255);
+        QVERIFY2(grey(frame, 45, 5) > 60 && grey(frame, 45, 5) < 230, qPrintable(QString::number(grey(frame, 45, 5))));
+    }
+
+    void fillsAroundTheCanvasFromTheBackdropWithoutCallouts() {
+        QImage canvasWithCallouts(QSize(160, 90), QImage::Format_RGBA8888);
+        canvasWithCallouts.fill(Qt::white);
+        QImage video(QSize(160, 90), QImage::Format_RGBA8888);
+        video.fill(Qt::black);
+
+        const QImage frame = Compositor::fillFrame(canvasWithCallouts, QSize(90, 160), video);
+
+        QCOMPARE(grey(frame, 45, 5), 0);
+        QCOMPARE(grey(frame, 45, 80), 255);
+    }
+
+    void leavesACanvasOfTheFrameSizeAlone() {
+        const QImage canvas = halves();
+
+        QCOMPARE(Compositor::fillFrame(canvas, canvas.size()), canvas);
+    }
+
+    void reachesTheBubbleTailWithTheBubble() {
+        Clip bubble = callout(CalloutShape::SpeechBubble, {0.1, 0.1, 0.4, 0.2});
+        bubble.callout.tail = {0.5, 3.0};
+        bubble.callout.shadow = false;
+
+        const QImage drawn = Compositor::render(kCanvas, plainGrey(), {bubble}, 2'000'000);
+
+        // The tail runs straight down from the bubble's centre (60, 20) to (60, 70); far to the side nothing is drawn.
+        QVERIFY2(qAbs(grey(drawn, 60, 45) - 128) > 8, qPrintable(QString::number(grey(drawn, 60, 45))));
+        QCOMPARE(grey(drawn, 190, 90), 128);
     }
 };
 

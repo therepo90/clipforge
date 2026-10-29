@@ -28,6 +28,13 @@ public:
 
     // Adds a track on top; returns its index.
     int addTrack();
+    // An empty track at index (0 = bottom); the tracks from index up move one up.
+    void insertTrack(int index);
+    // Removes the track with its clips. The last track is only emptied: a timeline always has one.
+    void removeTrack(int index);
+    void setTrackName(int index, const QString& name);
+    // "Track N" unless the user named it.
+    QString trackName(int index) const;
     void setTrackLocked(int index, bool locked);
     void setTrackEnabled(int index, bool enabled);
 

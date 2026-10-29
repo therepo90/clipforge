@@ -35,6 +35,54 @@ private slots:
         QVERIFY(!Callouts::hasText(CalloutShape::Blur));
         QVERIFY(!Callouts::hasText(CalloutShape::Spotlight));
     }
+
+    void listsEveryToolOnceInTheGallery() {
+        const QList<CalloutShape> tools = Callouts::all();
+        QCOMPARE(tools.size(), 13);
+        for (const CalloutShape shape : tools) {
+            QCOMPARE(tools.count(shape), 1);
+            QVERIFY(!Callouts::name(shape).isEmpty());
+        }
+    }
+
+    void drawsASketchOnOverItsFirstMoments() {
+        Clip sketch;
+        sketch.kind = ClipKind::Callout;
+        sketch.startUs = 1'000'000;
+        sketch.durationUs = 3'000'000;
+        sketch.callout = Callouts::defaults(CalloutShape::SketchArrow);
+
+        QCOMPARE(Callouts::drawProgress(sketch, 1'000'000), 0.0);
+        QCOMPARE(Callouts::drawProgress(sketch, 1'000'000 + Callouts::kSketchDrawUs / 2), 0.5);
+        QCOMPARE(Callouts::drawProgress(sketch, 3'000'000), 1.0);
+    }
+
+    void drawsOtherToolsWholeAtOnce() {
+        Clip arrow;
+        arrow.kind = ClipKind::Callout;
+        arrow.startUs = 1'000'000;
+        arrow.durationUs = 3'000'000;
+        arrow.callout = Callouts::defaults(CalloutShape::Arrow);
+
+        QCOMPARE(Callouts::drawProgress(arrow, 1'000'000), 1.0);
+    }
+
+    void givesTailsOnlyToBubbles() {
+        for (const CalloutShape shape : Callouts::all()) {
+            const bool bubble = shape == CalloutShape::SpeechBubble || shape == CalloutShape::ThoughtBubble;
+            QCOMPARE(Callouts::hasTail(shape), bubble);
+        }
+    }
+
+    void keepsAHighlightSeeThroughUnderATheme() {
+        CalloutStyle highlight = Callouts::defaults(CalloutShape::Highlight);
+        const int alpha = highlight.fillColor.alpha();
+
+        Callouts::applyTheme(highlight, Callouts::themes().at(1));
+
+        QCOMPARE(highlight.fillColor.alpha(), alpha);
+        QCOMPARE(highlight.fillColor.rgb(), Callouts::themes().at(1).fill.rgb());
+    }
 };
 
 QTEST_GUILESS_MAIN(CalloutsTest)
