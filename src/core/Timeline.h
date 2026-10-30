@@ -2,6 +2,8 @@
 
 #include "core/TimelineModels.h"
 
+#include <QColor>
+
 #include <QSize>
 
 #include <optional>
@@ -22,6 +24,9 @@ public:
     // Empty until the first video is added, which then sets it (as the reference editor does).
     QSize canvasSize() const { return m_canvasSize; }
     void setCanvasSize(QSize size) { m_canvasSize = size; }
+    // What shows on the canvas where no video covers it (around a video of another shape, or with no video).
+    QColor background() const { return m_background; }
+    void setBackground(const QColor& color) { m_background = color; }
 
     int trackCount() const { return static_cast<int>(m_tracks.size()); }
     const Track& track(int index) const { return m_tracks.at(index); }
@@ -84,6 +89,7 @@ private:
     QVector<Track> m_tracks;
     ClipId m_nextId = 1;
     QSize m_canvasSize;
+    QColor m_background{Qt::black};
 };
 
 } // namespace clipforge

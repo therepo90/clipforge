@@ -23,7 +23,7 @@ constexpr double kCornerShare = 0.22;
 constexpr double kMaxBlurFactor = 40.0;
 constexpr int kMaxSpotlightDarkness = 220;
 // A production frame of another shape: how strongly the covering copy behind the canvas is blurred and dimmed.
-constexpr double kFillBlurFactor = 24.0;
+constexpr double kFillBlurFactor = 40.0;
 constexpr int kFillDimming = 90;
 // Shadows fall down and right, as a share of the canvas's shorter side.
 constexpr double kShadowOffsetX = 0.005;
@@ -122,9 +122,9 @@ QVector<Stroke> drawnPart(const QVector<Stroke>& strokes, double progress) {
 } // namespace
 
 void Compositor::paint(QPainter& painter, const QRectF& canvas, const QImage& frame, const QVector<Clip>& callouts,
-                       std::int64_t positionUs) {
+                       std::int64_t positionUs, const QColor& background) {
     painter.save();
-    painter.fillRect(canvas, Qt::black);
+    painter.fillRect(canvas, background);
     QRectF frameRect;
     if (!frame.isNull()) {
         frameRect = fit(frame.size(), canvas);
@@ -138,10 +138,11 @@ void Compositor::paint(QPainter& painter, const QRectF& canvas, const QImage& fr
     painter.restore();
 }
 
-QImage Compositor::render(QSize canvasSize, const QImage& frame, const QVector<Clip>& callouts, std::int64_t positionUs) {
+QImage Compositor::render(QSize canvasSize, const QImage& frame, const QVector<Clip>& callouts, std::int64_t positionUs,
+                          const QColor& background) {
     QImage image(canvasSize, QImage::Format_RGBA8888);
     QPainter painter(&image);
-    paint(painter, QRectF(QPointF(0, 0), QSizeF(canvasSize)), frame, callouts, positionUs);
+    paint(painter, QRectF(QPointF(0, 0), QSizeF(canvasSize)), frame, callouts, positionUs, background);
     return image;
 }
 
@@ -530,17 +531,15 @@ QImage Compositor::fillFrame(const QImage& canvas, QSize output, const QImage& b
 
     // Behind: the canvas scaled to cover the whole frame, blurred and dimmed so the real picture stands out.
     // Callouts are left out of it: a blown-up, blurred bubble behind the picture only looks like a smudge.
-    QImage background = backdrop.isNull() ? canvas : backdrop;
-    const QSize sourceSize = background.size();
-    const QSizeF covering = QSizeF(sourceSize).scaled(QSizeF(output), Qt::KeepAspectRatioByExpanding);
+    const QImage& source = backdrop.isNull() ? canvas : backdrop;
+    const QSizeF covering = QSizeF(source.size()).scaled(QSizeF(output), Qt::KeepAspectRatioByExpanding);
     const QRectF cover((output.width() - covering.width()) / 2, (output.height() - covering.height()) / 2,
                        covering.width(), covering.height());
-    for (int pass = 0; pass < 2; ++pass) {
-        const QSize small(std::max(1, static_cast<int>(sourceSize.width() / kFillBlurFactor)),
-                          std::max(1, static_cast<int>(sourceSize.height() / kFillBlurFactor)));
-        background = background.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
-                         .scaled(sourceSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-    }
+    // Shrunk to a few dozen pixels and stretched back over the frame: the smooth stretch is the blur, and it costs a
+    // fraction of blurring at full size (this runs for every frame of a Short).
+    const QSize small(std::max(1, static_cast<int>(source.width() / kFillBlurFactor)),
+                      std::max(1, static_cast<int>(source.height() / kFillBlurFactor)));
+    const QImage background = source.scaled(small, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     painter.drawImage(cover, background);
     painter.fillRect(frame.rect(), QColor(0, 0, 0, kFillDimming));
 

@@ -12,15 +12,16 @@ class QPainter;
 
 namespace clipforge {
 
-// Draws one frame of the canvas: the video frame fitted and centred on black, callouts on top (shapes with text,
+// Draws one frame of the canvas: the video frame fitted and centred on the background colour, callouts on top (shapes with text,
 // bubbles, arrows, sketch motion, keystrokes, highlight, spotlight, blur). The preview, the Callouts gallery and
 // Produce all draw with this, so what is produced is what was previewed.
 class Compositor final {
 public:
     // canvas is where the canvas lands on the painter's device; positionUs is the time shown (fades, sketches).
     static void paint(QPainter& painter, const QRectF& canvas, const QImage& frame, const QVector<Clip>& callouts,
-                      std::int64_t positionUs);
-    static QImage render(QSize canvasSize, const QImage& frame, const QVector<Clip>& callouts, std::int64_t positionUs);
+                      std::int64_t positionUs, const QColor& background = Qt::black);
+    static QImage render(QSize canvasSize, const QImage& frame, const QVector<Clip>& callouts, std::int64_t positionUs,
+                         const QColor& background = Qt::black);
     // Where a frame of frameSize is drawn on canvas (fitted, centred).
     static QRectF fit(QSizeF frameSize, const QRectF& canvas);
     // A callout's rectangle on the device, from its canvas fractions.

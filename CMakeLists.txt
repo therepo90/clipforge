@@ -26,6 +26,7 @@ add_library(clipforge_core STATIC
     src/core/AudioEnvelope.cpp
     src/core/Callouts.cpp
     src/core/Compositor.cpp
+    src/core/EditingDimensions.cpp
     src/core/EditHistory.cpp
     src/core/Playback.cpp
     src/core/ProjectFile.cpp
@@ -65,6 +66,7 @@ add_library(clipforge_ui STATIC
     src/ui/AutomationController.cpp
     src/ui/CalloutsPanel.cpp
     src/ui/ClipBinPanel.cpp
+    src/ui/EditingDimensionsDialog.cpp
     src/ui/FrameView.cpp
     src/ui/LibraryPanel.cpp
     src/ui/Icons.cpp
@@ -143,6 +145,7 @@ clipforge_add_ui_test(ExporterTest src/media/Exporter.test.cpp)
 clipforge_add_ui_test(CompositorTest src/core/Compositor.test.cpp)
 clipforge_add_test(CalloutsTest src/core/Callouts.test.cpp)
 clipforge_add_test(AudioEnvelopeTest src/core/AudioEnvelope.test.cpp)
+clipforge_add_test(EditingDimensionsTest src/core/EditingDimensions.test.cpp)
 clipforge_add_test(ProducePresetsTest src/media/ProducePresets.test.cpp)
 clipforge_add_test(McpServerTest src/automation/McpServer.test.cpp)
 target_link_libraries(McpServerTest PRIVATE clipforge_automation)

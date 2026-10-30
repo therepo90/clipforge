@@ -20,7 +20,8 @@ public:
     // A short id such as "youtube_short" (automation's `preset` argument).
     static QString id(ProducePreset preset);
     static std::optional<ProducePreset> fromId(const QString& id);
-    static ExportSettings settings(ProducePreset preset, QSize canvas, const QString& path);
+    // custom is the frame size for ProducePreset::Custom (ignored otherwise).
+    static ExportSettings settings(ProducePreset preset, QSize canvas, const QString& path, QSize custom = {});
 };
 
 } // namespace clipforge

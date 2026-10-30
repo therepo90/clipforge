@@ -143,6 +143,14 @@ QJsonArray AutomationTools::definitions() {
              {"clip_ids"}),
         tool("export_audio", "Export audio as: the timeline's sound alone, as .m4a (AAC) or .wav. Default: ~/Clipforge/<project name>.m4a.",
              {{"path", string("Output .m4a or .wav (optional)")}}),
+        tool("set_editing_dimensions",
+             "Editing dimensions: the canvas size everything is composed on, and the background colour around videos of "
+             "another shape. Presets: recording (the first video's size), 480p, 720p, 1080p, 1440p, 2160p, vertical "
+             "(1080x1920), square, 4:3; or width and height.",
+             {{"preset", string("A preset id")},
+              {"width", integer("Canvas width")},
+              {"height", integer("Canvas height")},
+              {"background", string("Background colour, #RRGGBB")}}),
         tool("add_track", "Adds an empty track on top."),
         tool("set_track", "Enables or disables a track (a disabled track takes no part in the video or sound) or locks it.",
              {{"track", integer("Track index, 0 = Track 1")}, {"enabled", boolean("In the scene")}, {"locked", boolean("Locked against edits")}},
@@ -162,7 +170,9 @@ QJsonArray AutomationTools::definitions() {
              "1080p. Presets youtube (1920x1080) and youtube_short (1080x1920 vertical) fit a project of another shape over a "
              "blurred copy of itself.",
              {{"path", string("Output .mp4 (optional)")},
-              {"preset", string("youtube, youtube_short, mp4_1080, mp4_720 or mp4_480 (default mp4_1080)")},
+              {"preset", string("editing_dimensions (the canvas as it is), youtube, youtube_short, mp4_1080, mp4_720, mp4_480 or custom (default mp4_1080)")},
+              {"width", integer("Frame width for preset custom")},
+              {"height", integer("Frame height for preset custom")},
               {"max_shorter_side", integer("Instead of preset: 1080, 720 or 480")}}),
     };
 }

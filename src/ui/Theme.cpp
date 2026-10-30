@@ -57,7 +57,8 @@ QListWidget#clipBin::item:selected { background: %accent%; color: white; }
 
 QWidget#previewHeader, QWidget#timelineToolbar { background: %window%; border-bottom: 1px solid %shadow%; }
 QLabel#previewTitle { color: %text%; font-weight: 600; }
-QLabel#previewInfo { color: %textMuted%; }
+QToolButton#previewInfo { color: %textMuted%; background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 2px 8px; }
+QToolButton#previewInfo:hover { color: %text%; border-color: %border%; background: %hover%; }
 QWidget#transport { background: qlineargradient(y1:0, y2:1, stop:0 %raised%, stop:1 %window%); border-top: 1px solid %shadow%; }
 QToolButton#transportButton { border: none; border-radius: 15px; padding: 4px; }
 QToolButton#transportButton:hover { background: %hover%; }

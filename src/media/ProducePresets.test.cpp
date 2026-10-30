@@ -33,6 +33,20 @@ private slots:
         QCOMPARE(settings.videoBitRate, std::int64_t{0});
     }
 
+    void producesTheEditingDimensionsUncapped() {
+        const ExportSettings settings = ProducePresets::settings(ProducePreset::EditingDimensions, QSize(3840, 2160), {});
+
+        QCOMPARE(settings.size, QSize(3840, 2160));
+        QVERIFY(settings.canvasSize.isEmpty());
+    }
+
+    void fitsTheCanvasInACustomFrame() {
+        const ExportSettings settings = ProducePresets::settings(ProducePreset::Custom, QSize(1920, 1080), {}, QSize(1001, 1001));
+
+        QCOMPARE(settings.size, QSize(1002, 1002));
+        QCOMPARE(settings.canvasSize, QSize(1002, 564));
+    }
+
     void namesEveryPresetBothWays() {
         for (const ProducePreset preset : ProducePresets::all()) {
             QVERIFY(!ProducePresets::name(preset).isEmpty());

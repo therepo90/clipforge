@@ -17,7 +17,8 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Import media | Ctrl+I | ✔ |
 | Export audio as | Ctrl+D | ✔ .m4a (AAC) or .wav; also in the Audio tab |
 | Export frame as | Ctrl+F | ✘ |
-| Produce and share | Ctrl+P | ◐ presets: YouTube video 1920×1080, YouTube Short 1080×1920 (other shapes fitted over a blurred copy), MP4 up to 1080/720/480p |
+| Produce and share | Ctrl+P | ◐ presets: MP4 at the editing dimensions, YouTube video 1920×1080, YouTube Short 1080×1920 (other shapes fitted over a blurred copy), MP4 up to 1080/720/480p, custom size; rendered on all cores |
+| Editing dimensions | Edit menu / size above the preview | ✔ presets incl. Recording dimensions, custom size with Keep aspect ratio, background colour; callouts stay on the picture |
 | Record the screen | Ctrl+R (Tools) | ✘ |
 
 ## Timeline functions (Edit menu)
@@ -117,7 +118,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 
 ## Not covered yet
 
-Audio while scrubbing, recording, the editing dimensions dialog shown on the first drop
-(the first video sets the canvas instead), Ctrl+B (Clip Bin / Library toggle), Zoom-n-Pan, Transitions, Cursor
+Audio while scrubbing, recording, the editing dimensions dialog shown on the first drop (the first video sets the
+canvas instead; the dialog is in Edit › Editing dimensions and on the size above the preview), Ctrl+B (Clip Bin / Library toggle), Zoom-n-Pan, Transitions, Cursor
 Effects, Visual Properties, Voice Narration (the last four tabs are hidden until they work), captions, quizzes,
 markers, extend frame, stitch.

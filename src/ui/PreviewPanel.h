@@ -31,12 +31,14 @@ public:
 
 signals:
     void seekRequested(std::int64_t positionUs);
+    // The canvas size in the header was clicked (opens Editing dimensions).
+    void dimensionsRequested();
 
 private:
     void updateTimeLabel();
 
     QLabel* m_title = nullptr;
-    QLabel* m_info = nullptr;
+    QToolButton* m_info = nullptr;
     FrameView* m_canvas = nullptr;
     QSlider* m_seekBar = nullptr;
     QLabel* m_timeLabel = nullptr;

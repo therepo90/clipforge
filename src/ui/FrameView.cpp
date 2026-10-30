@@ -59,9 +59,10 @@ void FrameView::clear() {
     update();
 }
 
-void FrameView::setCanvas(QSize canvasSize, const QVector<Clip>& callouts, std::int64_t positionUs) {
+void FrameView::setCanvas(QSize canvasSize, const QVector<Clip>& callouts, std::int64_t positionUs, const QColor& background) {
     const bool resized = canvasSize != m_canvasSize;
     m_canvasSize = canvasSize;
+    m_background = background;
     m_callouts = callouts;
     m_positionUs = positionUs;
     update();
@@ -117,7 +118,7 @@ void FrameView::paintEvent(QPaintEvent*) {
     painter.fillRect(rect(), m_canvasSize.isEmpty() ? QColor(Qt::black) : kBackground);
     const QRectF canvas = canvasRect();
     const QVector<Clip> callouts = shownCallouts();
-    Compositor::paint(painter, canvas, m_frame, callouts, m_positionUs);
+    Compositor::paint(painter, canvas, m_frame, callouts, m_positionUs, m_background);
 
     // The selected callout: a dashed frame and its handles.
     const auto selected = std::find_if(callouts.begin(), callouts.end(), [this](const Clip& c) { return c.id == m_selected; });

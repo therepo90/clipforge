@@ -8,6 +8,7 @@
 #include "ui/AutomationController.h"
 #include "ui/AudioPanel.h"
 #include "ui/CalloutsPanel.h"
+#include "ui/EditingDimensionsDialog.h"
 #include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
 #include "ui/LibraryPanel.h"
@@ -190,6 +191,7 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
         ++m_binRevision;
         updateTitle();
     });
+    connect(m_preview, &PreviewPanel::dimensionsRequested, this, &MainWindow::editDimensions);
     connect(m_preview, &PreviewPanel::seekRequested, this, [this](std::int64_t positionUs) {
         m_playback.stop();
         setShownPosition(positionUs);
@@ -317,6 +319,8 @@ void MainWindow::createMenus() {
     edit->addSeparator();
     edit->addAction(m_actions.split);
     edit->addAction(makeAction(editGroup, tr("Split all"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S)}, [this] { m_editor.splitAll(); }));
+    edit->addSeparator();
+    edit->addAction(makeAction(editGroup, tr("Editing &dimensions..."), {}, [this] { editDimensions(); }));
     m_timelinePanel->setEditActions(m_actions.undo, m_actions.redo, m_actions.cut, m_actions.split, m_actions.copy,
                                     m_actions.paste);
     m_timelinePanel->setClipMenuActions({m_actions.cut, m_actions.copy, m_actions.paste, m_actions.remove, nullptr, m_actions.split});
@@ -821,11 +825,12 @@ void MainWindow::produce() {
         QMessageBox::information(this, tr("Produce and share"), tr("Add media to the timeline first."));
         return;
     }
-    ProduceDialog dialog(m_projectPath.isEmpty() ? QString() : QFileInfo(m_projectPath).completeBaseName(), this);
+    const QSize canvas = m_editor.timeline().canvasSize().isEmpty() ? QSize(1280, 720) : m_editor.timeline().canvasSize();
+    ProduceDialog dialog(m_projectPath.isEmpty() ? QString() : QFileInfo(m_projectPath).completeBaseName(), canvas, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    const ExportSettings settings = productionSettings(dialog.outputPath(), dialog.preset());
+    const ExportSettings settings = productionSettings(dialog.outputPath(), dialog.preset(), dialog.customSize());
     const ExportResult result = runProduction(settings, true);
     if (result.cancelled) {
         statusBar()->showMessage(tr("Production cancelled"), kStatusMessageMs);
@@ -833,10 +838,43 @@ void MainWindow::produce() {
         QMessageBox::warning(this, tr("Produce and share"), result.error);
     } else {
         statusBar()->showMessage(tr("Produced %1").arg(QDir::toNativeSeparators(settings.path)));
-        showProductionComplete(settings.path, tr("%1×%2, H.264 (%3) + AAC")
+        showProductionComplete(settings.path, tr("%1×%2, H.264 (%3) + AAC. Rendered in %4 s (%5 frames per second).")
                                                   .arg(settings.size.width())
                                                   .arg(settings.size.height())
-                                                  .arg(result.videoEncoder));
+                                                  .arg(result.videoEncoder)
+                                                  .arg(result.stats.totalMs / 1000.0, 0, 'f', 1)
+                                                  .arg(result.stats.framesPerSecond(), 0, 'f', 0));
+    }
+}
+
+QSize MainWindow::recordingDimensions() const {
+    // The earliest video on the timeline, as the reference editor takes its first recording.
+    const Clip* first = nullptr;
+    const Timeline& timeline = m_editor.timeline();
+    for (const ClipId id : timeline.clipIds()) {
+        const Clip* clip = timeline.clip(id);
+        if (clip->kind == ClipKind::Media && clip->hasVideo && (first == nullptr || clip->startUs < first->startUs)) {
+            first = clip;
+        }
+    }
+    if (first == nullptr) {
+        return {};
+    }
+    const MediaInfo* media = m_clipBin->mediaFor(first->mediaPath);
+    std::optional<MediaInfo> probed;
+    if (media == nullptr) {
+        probed = m_probe.probe(first->mediaPath).info;
+        media = probed ? &*probed : nullptr;
+    }
+    return media != nullptr && media->video ? QSize(media->video->width, media->video->height) : QSize();
+}
+
+void MainWindow::editDimensions() {
+    m_playback.stop();
+    const QSize recording = recordingDimensions();
+    EditingDimensionsDialog dialog(m_editor.timeline().canvasSize(), m_editor.timeline().background(), recording, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        m_editor.setEditingDimensions(dialog.dimensions(), dialog.background(), recording);
     }
 }
 
@@ -860,9 +898,9 @@ void MainWindow::exportAudio() {
     }
 }
 
-ExportSettings MainWindow::productionSettings(const QString& path, ProducePreset preset) const {
+ExportSettings MainWindow::productionSettings(const QString& path, ProducePreset preset, QSize customSize) const {
     const QSize canvas = m_editor.timeline().canvasSize().isEmpty() ? QSize(1280, 720) : m_editor.timeline().canvasSize();
-    ExportSettings settings = ProducePresets::settings(preset, canvas, path);
+    ExportSettings settings = ProducePresets::settings(preset, canvas, path, customSize);
     settings.framesPerSecond = TimelineEditor::kFramesPerSecond;
     return settings;
 }
@@ -1041,7 +1079,7 @@ void MainWindow::updatePreview() {
     } else {
         m_preview->setTitle(tr("Timeline"), size);
     }
-    m_preview->canvas()->setCanvas(canvas, timeline.calloutsAt(position), position);
+    m_preview->canvas()->setCanvas(canvas, timeline.calloutsAt(position), position, timeline.background());
     // Callouts are edited on the canvas only on the timeline itself, not in a Clip Bin preview.
     m_preview->canvas()->setEditable(!m_source.has_value());
     const QSet<ClipId>& selection = m_editor.selection();

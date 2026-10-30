@@ -4,7 +4,9 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QComboBox;
+class QSpinBox;
 class QLineEdit;
 
 namespace clipforge {
@@ -15,13 +17,21 @@ class ProduceDialog final : public QDialog {
 
 public:
     // The production is named after the project and goes to the Clipforge folder unless changed.
-    explicit ProduceDialog(const QString& projectName, QWidget* parent = nullptr);
+    // canvas is the editing dimensions (named in the presets; the custom size starts from it).
+    ProduceDialog(const QString& projectName, QSize canvas, QWidget* parent = nullptr);
 
     QString outputPath() const;
     ProducePreset preset() const;
+    // The frame size for the Custom preset.
+    QSize customSize() const;
 
 private:
     QComboBox* m_preset = nullptr;
+    QWidget* m_customRow = nullptr;
+    QSpinBox* m_width = nullptr;
+    QSpinBox* m_height = nullptr;
+    QCheckBox* m_keepAspect = nullptr;
+    QSize m_canvas;
     QLineEdit* m_name = nullptr;
     QLineEdit* m_folder = nullptr;
 };

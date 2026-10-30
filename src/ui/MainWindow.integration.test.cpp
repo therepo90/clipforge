@@ -2,9 +2,11 @@
 
 #include "automation/PipeConnection.h"
 #include "core/AudioEnvelope.h"
+#include "core/EditingDimensions.h"
 #include "ui/AudioPanel.h"
 #include "ui/AutomationController.h"
 #include "ui/CalloutsPanel.h"
+#include "ui/EditingDimensionsDialog.h"
 #include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
 #include "ui/LibraryPanel.h"
@@ -13,6 +15,7 @@
 
 #include "media/MediaProbe.h"
 
+#include <QComboBox>
 #include <QDataStream>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -22,6 +25,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <QMimeData>
 #include <QSlider>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QTemporaryDir>
 #include <QTest>
@@ -783,6 +787,43 @@ private slots:
         QVERIFY(!editor.window.hasUnsavedChanges());
         QVERIFY2(produced.ok(), qPrintable(produced.error));
         QVERIFY(QFileInfo(out.filePath(QStringLiteral("a.mp4"))).size() > 0);
+    }
+
+    void picksEditingDimensionsFromPresetsKeepingTheShape() {
+        EditingDimensionsDialog dialog(QSize(1280, 720), Qt::black, QSize(320, 240));
+        auto* presets = dialog.findChild<QComboBox*>();
+        const QList<QSpinBox*> sides = dialog.findChildren<QSpinBox*>();
+
+        presets->setCurrentIndex(presets->findData(QStringLiteral("vertical")));
+        QCOMPARE(dialog.dimensions(), QSize(1080, 1920));
+        sides.at(0)->setValue(540);  // width, with Keep aspect ratio
+
+        QCOMPARE(dialog.dimensions(), QSize(540, 960));
+        QCOMPARE(presets->currentData().toString(), QStringLiteral("custom"));
+        presets->setCurrentIndex(presets->findData(QString::fromLatin1(EditingDimensions::kRecordingDimensionsId)));
+        QCOMPARE(dialog.dimensions(), QSize(320, 240));
+    }
+
+    void agentSetsTheEditingDimensionsAndProducesACustomSize() {
+        Editor editor;
+        AutomationController agent(editor.window);
+        QTemporaryDir out;
+        agent.execute(QStringLiteral("add_to_timeline"), {{"path", fixture("testsrc-2s-320x240.mp4")}});
+
+        const AutomationResult vertical =
+            agent.execute(QStringLiteral("set_editing_dimensions"), {{"preset", "vertical"}, {"background", "#ff0000"}});
+        QVERIFY2(vertical.ok(), qPrintable(vertical.error));
+        QCOMPARE(editor.timeline().canvasSize(), QSize(1080, 1920));
+        QCOMPARE(editor.timeline().background(), QColor(Qt::red));
+        QVERIFY(agent.execute(QStringLiteral("set_editing_dimensions"), {{"preset", "recording"}}).ok());
+        QCOMPARE(editor.timeline().canvasSize(), QSize(320, 240));
+
+        const AutomationResult produced = agent.execute(
+            QStringLiteral("produce"), {{"path", out.filePath(QStringLiteral("c.mp4"))}, {"preset", "custom"}, {"width", 200}, {"height", 120}});
+        QVERIFY2(produced.ok(), qPrintable(produced.error));
+        QCOMPARE(produced.value["width"].toInt(), 200);
+        QCOMPARE(produced.value["height"].toInt(), 120);
+        QVERIFY(produced.value["render_fps"].toDouble() > 0);
     }
 
     void agentEditsTheSoundOfClips() {

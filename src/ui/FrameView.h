@@ -19,7 +19,7 @@ public:
 
     void setFrame(const QImage& frame);
     void clear();
-    void setCanvas(QSize canvasSize, const QVector<Clip>& callouts, std::int64_t positionUs);
+    void setCanvas(QSize canvasSize, const QVector<Clip>& callouts, std::int64_t positionUs, const QColor& background = Qt::black);
     // The callout shown with handles (0 for none); editing is off while a Clip Bin clip is previewed.
     void setSelectedCallout(ClipId id);
     void setEditable(bool editable);
@@ -55,6 +55,7 @@ private:
 
     QImage m_frame;
     QSize m_canvasSize;
+    QColor m_background{Qt::black};
     QVector<Clip> m_callouts;
     std::int64_t m_positionUs = 0;
     ClipId m_selected = 0;

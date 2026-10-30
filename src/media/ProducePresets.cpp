@@ -1,5 +1,6 @@
 #include "media/ProducePresets.h"
 
+#include "core/EditingDimensions.h"
 #include "media/Exporter.h"
 
 namespace clipforge {
@@ -12,12 +13,16 @@ const QSize kYouTubeShortSize(1080, 1920);
 } // namespace
 
 QList<ProducePreset> ProducePresets::all() {
-    return {ProducePreset::YouTubeVideo, ProducePreset::YouTubeShort, ProducePreset::Mp4Up1080, ProducePreset::Mp4Up720,
-            ProducePreset::Mp4Up480};
+    return {ProducePreset::EditingDimensions, ProducePreset::YouTubeVideo, ProducePreset::YouTubeShort, ProducePreset::Mp4Up1080,
+            ProducePreset::Mp4Up720, ProducePreset::Mp4Up480, ProducePreset::Custom};
 }
 
 QString ProducePresets::name(ProducePreset preset) {
     switch (preset) {
+    case ProducePreset::EditingDimensions:
+        return QStringLiteral("MP4 at the editing dimensions");
+    case ProducePreset::Custom:
+        return QStringLiteral("MP4 at a custom size");
     case ProducePreset::YouTubeVideo:
         return QStringLiteral("YouTube video (1920×1080)");
     case ProducePreset::YouTubeShort:
@@ -34,6 +39,10 @@ QString ProducePresets::name(ProducePreset preset) {
 
 QString ProducePresets::id(ProducePreset preset) {
     switch (preset) {
+    case ProducePreset::EditingDimensions:
+        return QStringLiteral("editing_dimensions");
+    case ProducePreset::Custom:
+        return QStringLiteral("custom");
     case ProducePreset::YouTubeVideo:
         return QStringLiteral("youtube");
     case ProducePreset::YouTubeShort:
@@ -57,16 +66,24 @@ std::optional<ProducePreset> ProducePresets::fromId(const QString& id) {
     return std::nullopt;
 }
 
-ExportSettings ProducePresets::settings(ProducePreset preset, QSize canvas, const QString& path) {
+ExportSettings ProducePresets::settings(ProducePreset preset, QSize canvas, const QString& path, QSize custom) {
     ExportSettings settings;
     settings.path = path;
     switch (preset) {
+    case ProducePreset::EditingDimensions:
+        settings.size = EditingDimensions::valid(canvas);
+        break;
     case ProducePreset::YouTubeVideo:
     case ProducePreset::YouTubeShort:
+    case ProducePreset::Custom:
         // A fixed frame; the canvas is drawn as large as fits in it and the rest is filled.
-        settings.size = preset == ProducePreset::YouTubeVideo ? kYouTubeVideoSize : kYouTubeShortSize;
+        settings.size = preset == ProducePreset::YouTubeVideo   ? kYouTubeVideoSize
+                        : preset == ProducePreset::YouTubeShort ? kYouTubeShortSize
+                                                                : EditingDimensions::valid(custom.isEmpty() ? canvas : custom);
         settings.canvasSize = QSizeF(canvas).scaled(QSizeF(settings.size), Qt::KeepAspectRatio).toSize();
-        settings.videoBitRate = kYouTubeBitRate;
+        if (preset != ProducePreset::Custom) {
+            settings.videoBitRate = kYouTubeBitRate;
+        }
         break;
     case ProducePreset::Mp4Up1080:
     case ProducePreset::Mp4Up720:

@@ -50,6 +50,9 @@ public:
     void setCalloutText(ClipId id, const QString& text);
     // Changes a callout's look or place; one undo step.
     void setCalloutStyle(ClipId id, const CalloutStyle& style);
+    // Editing dimensions: the canvas size (made even, 16..8192) and the background colour. One undo step. Callouts
+    // move and scale with the picture, whose shape is `picture` (the first video's size; empty = the old canvas).
+    void setEditingDimensions(QSize size, const QColor& background, QSize picture = {});
     void addTrack();
     // Track context menu: Insert track above/below, Remove track, Remove all empty tracks, Rename. Undoable.
     void insertTrack(int index);

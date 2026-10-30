@@ -1,6 +1,6 @@
 # HANDOFF – Clipforge project state
 
-Updated 2026-10-29 (night). **Start at section 7: the Audio tab round is done, waiting for "zrób commit".** A new agent should read this file, then [AGENTS.md](AGENTS.md) (how to build/test, conventions,
+Updated 2026-10-30. **Start at the end of section 7: the render speed + editing dimensions round is done, waiting for "zrób commit".** A new agent should read this file, then [AGENTS.md](AGENTS.md) (how to build/test, conventions,
 gotchas), then the ADRs in [docs/adr](docs/adr/README.md).
 
 ## 1. What the project is
@@ -194,7 +194,20 @@ audio mode, with all of Camtasia's audio features.
 - Seen by eye in Release (state set through the bridge): Audio tab, volume lines with fade/silence/fade-out points,
   Library sections, Clip Bin "New group" zone, taller timeline.
 
-**Not verified:** how leveling and noise removal sound (no listening; levels only in tests); a real mouse drag of
+**Committed as 257dbf4.** Then a new round, UNCOMMITTED (2026-10-29 night, ctest 23/23, 51 window scenarios):
+- Produce speed: `Exporter::run` is a pipeline (QThreadPool composes + converts batches, export thread decodes
+  ahead and encodes in order), stills are converted once (`FrameDecoder`), Short fill blurs a tiny image.
+  Benchmark (30 s project): 1080p 30 → ~224–251 fps, Short 24.6 → ~149–166 fps. `ExportStats` per stage in
+  `ExportResult`, MCP `produce` result and Production complete.
+- Editing dimensions: `EditingDimensions` presets (recording, 480p…4K, vertical, square, 4:3), `Timeline`
+  background colour (saved, used by Compositor/preview/export), `TimelineEditor::setEditingDimensions` (undoable,
+  callouts mapped from the picture's place in the old canvas to its place in the new one, so going back restores
+  them – tested), `EditingDimensionsDialog` (Edit menu + click the size above the preview), Produce presets
+  "editing dimensions" and "custom size", MCP `set_editing_dimensions`.
+- Seen in Release: vertical canvas with background, the callout staying on the picture, the dialog (2026-10-30).
+- ADR 0014, spec, README, AGENTS updated. Still to do: wait for "zrób commit".
+
+**Not verified (Audio round):** how leveling and noise removal sound (no listening; levels only in tests); a real mouse drag of
 Clip Bin tiles onto a header (synthesized drops only).
 
 **Still to do:** wait for "zrób commit".

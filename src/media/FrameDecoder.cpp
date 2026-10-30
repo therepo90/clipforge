@@ -46,6 +46,9 @@ struct FrameDecoder::State {
     bool drained = false;
     // A single picture: never seeked (image2 reads nothing after a seek); its one frame answers every position.
     bool still = false;
+    // A still's picture, converted once for the size it was asked at.
+    QImage stillImage;
+    QSize stillRequest;
 
     std::int64_t toStreamPts(std::int64_t microseconds) const {
         return av_rescale_q(microseconds, kMicroseconds, timeBase) + startPts;
@@ -113,6 +116,9 @@ struct FrameDecoder::State {
     }
 
     FrameResult convertLast(QSize maxSize) {
+        if (still && !stillImage.isNull() && stillRequest == maxSize) {
+            return FrameResult{DecodedFrame{stillImage, toMicroseconds(lastPts)}, {}};
+        }
         const QSize size = fitInside(last->width, last->height, maxSize);
         scaler.reset(sws_getCachedContext(scaler.release(), last->width, last->height,
                                           static_cast<AVPixelFormat>(last->format), size.width(), size.height(),
@@ -124,6 +130,10 @@ struct FrameDecoder::State {
         uint8_t* destination[4] = {image.bits(), nullptr, nullptr, nullptr};
         const int destinationStride[4] = {static_cast<int>(image.bytesPerLine()), 0, 0, 0};
         sws_scale(scaler.get(), last->data, last->linesize, 0, last->height, destination, destinationStride);
+        if (still) {
+            stillImage = image;
+            stillRequest = maxSize;
+        }
         return FrameResult{DecodedFrame{std::move(image), toMicroseconds(lastPts)}, {}};
     }
 };

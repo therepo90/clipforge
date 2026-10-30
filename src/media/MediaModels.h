@@ -83,13 +83,30 @@ struct ExportSettings {
     std::int64_t videoBitRate = 0;
 };
 
-// The Produce presets: fixed frames for YouTube, or MP4 at the canvas's own shape capped in size.
+// The Produce presets: the editing dimensions as they are, fixed frames for YouTube, MP4 at the canvas's own shape
+// capped in size, or a size of one's own.
 enum class ProducePreset {
+    EditingDimensions,
     YouTubeVideo,
     YouTubeShort,
     Mp4Up1080,
     Mp4Up720,
     Mp4Up480,
+    Custom,
+};
+
+// Where a production spent its time (milliseconds summed over all frames; stages that run in parallel can add up to
+// more than the total).
+struct ExportStats {
+    int frames = 0;
+    qint64 totalMs = 0;
+    qint64 decodeMs = 0;
+    qint64 composeMs = 0;
+    qint64 convertMs = 0;
+    qint64 encodeMs = 0;
+
+    // Frames produced per second of rendering.
+    double framesPerSecond() const { return totalMs > 0 ? frames * 1000.0 / static_cast<double>(totalMs) : 0.0; }
 };
 
 struct ExportResult {
@@ -98,6 +115,7 @@ struct ExportResult {
     bool cancelled = false;
     // Export audio as: the audio encoder used (pcm_s16le, aac).
     QString audioEncoder;
+    ExportStats stats;
 
     bool ok() const { return error.isEmpty() && !cancelled; }
 };

@@ -9,9 +9,14 @@ extern "C" {
 #include <libavutil/opt.h>
 }
 
+#include <QElapsedTimer>
 #include <QFile>
+#include <QThread>
+#include <QThreadPool>
+#include <QtConcurrent/QtConcurrentMap>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -22,6 +27,8 @@ namespace clipforge {
 namespace {
 
 constexpr int kAudioBitRate = 160'000;
+// Frames each worker composes per batch: enough to keep all busy while the next batch decodes.
+constexpr int kFramesPerWorker = 2;
 // Bits per pixel per frame for the video bit rate; about 7.5 Mbit/s for 1080×1920 at 30 fps.
 constexpr double kBitsPerPixel = 0.12;
 
@@ -262,15 +269,6 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
         return failure(QStringLiteral("Cannot write %1: %2").arg(settings.path, ffmpeg::Error::describe(code)));
     }
 
-    ffmpeg::FramePtr picture(av_frame_alloc());
-    picture->format = video->pix_fmt;
-    picture->width = video->width;
-    picture->height = video->height;
-    av_frame_get_buffer(picture.get(), 0);
-    ffmpeg::ScalerPtr scaler(sws_getContext(settings.size.width(), settings.size.height(), AV_PIX_FMT_RGBA,
-                                            video->width, video->height, video->pix_fmt, SWS_BICUBIC, nullptr, nullptr,
-                                            nullptr));
-
     const int audioFrameSize = audio->frame_size > 0 ? audio->frame_size : 1024;
     ffmpeg::FramePtr sound(av_frame_alloc());
     sound->format = AV_SAMPLE_FMT_FLTP;
@@ -290,59 +288,121 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
     std::int64_t audioSample = 0;
     ExportResult result{{}, encoderName, false};
     const QSize canvasSize = settings.canvasSize.isEmpty() ? settings.size : settings.canvasSize;
+    QElapsedTimer total;
+    total.start();
+    QElapsedTimer stage;
 
-    for (std::int64_t frame = 0; frame < frameCount && result.error.isEmpty(); ++frame) {
-        const std::int64_t positionUs = frame * 1'000'000 / settings.framesPerSecond;
-
+    // Frames are independent once decoded: a pool composes and converts one batch while this thread decodes the next,
+    // then this thread encodes the batch in order. Decoding stays on one thread (decoders read forward).
+    QThreadPool workers;
+    workers.setMaxThreadCount(std::max(2, QThread::idealThreadCount() - 1));
+    const int batchSize = workers.maxThreadCount() * kFramesPerWorker;
+    struct PendingFrame {
+        std::int64_t index = 0;
+        std::int64_t positionUs = 0;
         QImage source;
-        if (const auto shown = timeline.videoClipAt(positionUs)) {
-            auto& decoder = decoders[shown->clip.mediaPath];
-            if (!decoder) {
-                decoder = std::make_unique<FrameDecoder>();
-                decoder->open(shown->clip.mediaPath);
+        ffmpeg::FramePtr picture;
+    };
+    const auto decodeBatch = [&](std::int64_t first) {
+        std::vector<PendingFrame> batch;
+        for (std::int64_t frame = first; frame < std::min<std::int64_t>(first + batchSize, frameCount); ++frame) {
+            PendingFrame pending{frame, frame * 1'000'000 / settings.framesPerSecond, {}, ffmpeg::FramePtr(av_frame_alloc())};
+            if (const auto shown = timeline.videoClipAt(pending.positionUs)) {
+                auto& decoder = decoders[shown->clip.mediaPath];
+                if (!decoder) {
+                    decoder = std::make_unique<FrameDecoder>();
+                    decoder->open(shown->clip.mediaPath);
+                }
+                if (const FrameResult decoded = decoder->frameAt(shown->sourceUs, canvasSize); decoded.ok()) {
+                    pending.source = decoded.frame->image;
+                }
             }
-            if (const FrameResult decoded = decoder->frameAt(shown->sourceUs, canvasSize); decoded.ok()) {
-                source = decoded.frame->image;
-            }
+            pending.picture->format = video->pix_fmt;
+            pending.picture->width = video->width;
+            pending.picture->height = video->height;
+            av_frame_get_buffer(pending.picture.get(), 0);
+            batch.push_back(std::move(pending));
         }
+        return batch;
+    };
+    std::atomic<qint64> composeMs{0};
+    std::atomic<qint64> convertMs{0};
+    const AVPixelFormat pixelFormat = video->pix_fmt;
+    const QSize encodedSize(video->width, video->height);
+    const auto composeAndConvert = [&](PendingFrame& pending) {
+        QElapsedTimer timer;
+        timer.start();
         const QImage canvas = Compositor::fillFrame(
-            Compositor::render(canvasSize, source, timeline.calloutsAt(positionUs), positionUs), settings.size, source);
-
-        av_frame_make_writable(picture.get());
+            Compositor::render(canvasSize, pending.source, timeline.calloutsAt(pending.positionUs), pending.positionUs,
+                               timeline.background()),
+            settings.size, pending.source);
+        composeMs += timer.restart();
+        // One scaler per worker thread, reused across frames.
+        thread_local ffmpeg::ScalerPtr scaler;
+        scaler.reset(sws_getCachedContext(scaler.release(), canvas.width(), canvas.height(), AV_PIX_FMT_RGBA, encodedSize.width(),
+                                          encodedSize.height(), pixelFormat, SWS_BICUBIC, nullptr, nullptr, nullptr));
         const uint8_t* rows[4] = {canvas.constBits(), nullptr, nullptr, nullptr};
         const int strides[4] = {static_cast<int>(canvas.bytesPerLine()), 0, 0, 0};
-        sws_scale(scaler.get(), rows, strides, 0, canvas.height(), picture->data, picture->linesize);
-        picture->pts = frame;
-        if ((code = muxer.encode(video.get(), videoStream, picture.get())) < 0) {
-            result.error = QStringLiteral("Video encoding failed: %1").arg(ffmpeg::Error::describe(code));
-            break;
-        }
+        sws_scale(scaler.get(), rows, strides, 0, canvas.height(), pending.picture->data, pending.picture->linesize);
+        pending.picture->pts = pending.index;
+        convertMs += timer.elapsed();
+    };
 
-        // Sound up to the end of this picture.
-        const std::int64_t audioUntil = AudioDecoder::sampleAt((frame + 1) * 1'000'000 / settings.framesPerSecond);
-        while (audioSample < audioUntil) {
-            mixer.mix(audioSample, interleaved.data(), audioFrameSize);
-            av_frame_make_writable(sound.get());
-            auto* left = reinterpret_cast<float*>(sound->data[0]);
-            auto* right = reinterpret_cast<float*>(sound->data[1]);
-            for (int i = 0; i < audioFrameSize; ++i) {
-                left[i] = interleaved[static_cast<std::size_t>(i) * 2];
-                right[i] = interleaved[static_cast<std::size_t>(i) * 2 + 1];
+    // Three stages overlap: while the pool composes batch N+1, this thread encodes batch N and then decodes N+2.
+    // Batches live behind unique_ptrs so their frames stay put while the pool works on them.
+    using Batch = std::unique_ptr<std::vector<PendingFrame>>;
+    stage.start();
+    Batch current = std::make_unique<std::vector<PendingFrame>>(decodeBatch(0));
+    Batch next = std::make_unique<std::vector<PendingFrame>>(batchSize < frameCount ? decodeBatch(batchSize) : std::vector<PendingFrame>{});
+    result.stats.decodeMs += stage.elapsed();
+    QFuture<void> composingCurrent = QtConcurrent::map(&workers, *current, composeAndConvert);
+    composingCurrent.waitForFinished();
+    for (std::int64_t first = 0; first < frameCount && result.error.isEmpty() && !result.cancelled; first += batchSize) {
+        QFuture<void> composingNext = QtConcurrent::map(&workers, *next, composeAndConvert);
+
+        stage.start();
+        for (PendingFrame& pending : *current) {
+            if ((code = muxer.encode(video.get(), videoStream, pending.picture.get())) < 0) {
+                result.error = QStringLiteral("Video encoding failed: %1").arg(ffmpeg::Error::describe(code));
+                break;
             }
-            sound->pts = audioSample;
-            audioSample += audioFrameSize;
-            if ((code = muxer.encode(audio.get(), audioStream, sound.get())) < 0) {
-                result.error = QStringLiteral("Audio encoding failed: %1").arg(ffmpeg::Error::describe(code));
+            // Sound up to the end of this picture.
+            const std::int64_t audioUntil = AudioDecoder::sampleAt((pending.index + 1) * 1'000'000 / settings.framesPerSecond);
+            while (audioSample < audioUntil && result.error.isEmpty()) {
+                mixer.mix(audioSample, interleaved.data(), audioFrameSize);
+                av_frame_make_writable(sound.get());
+                auto* left = reinterpret_cast<float*>(sound->data[0]);
+                auto* right = reinterpret_cast<float*>(sound->data[1]);
+                for (int i = 0; i < audioFrameSize; ++i) {
+                    left[i] = interleaved[static_cast<std::size_t>(i) * 2];
+                    right[i] = interleaved[static_cast<std::size_t>(i) * 2 + 1];
+                }
+                sound->pts = audioSample;
+                audioSample += audioFrameSize;
+                if ((code = muxer.encode(audio.get(), audioStream, sound.get())) < 0) {
+                    result.error = QStringLiteral("Audio encoding failed: %1").arg(ffmpeg::Error::describe(code));
+                }
+            }
+            result.stats.frames = static_cast<int>(pending.index + 1);
+            if (!result.error.isEmpty()) {
+                break;
+            }
+            if (progress && !progress(static_cast<double>(pending.index + 1) / static_cast<double>(frameCount))) {
+                result.cancelled = true;
                 break;
             }
         }
+        result.stats.encodeMs += stage.restart();
 
-        if (progress && !progress(static_cast<double>(frame + 1) / static_cast<double>(frameCount))) {
-            result.cancelled = true;
-            break;
-        }
-    }
-
+        const std::int64_t after = first + 2 * static_cast<std::int64_t>(batchSize);
+        Batch decoded = std::make_unique<std::vector<PendingFrame>>(
+            after < frameCount && result.error.isEmpty() && !result.cancelled ? decodeBatch(after) : std::vector<PendingFrame>{});
+        result.stats.decodeMs += stage.elapsed();
+        composingNext.waitForFinished();
+        current = std::move(next);
+        next = std::move(decoded);
+    }    result.stats.composeMs = composeMs;
+    result.stats.convertMs = convertMs;
     if (result.error.isEmpty() && !result.cancelled) {
         muxer.encode(video.get(), videoStream, nullptr);
         muxer.encode(audio.get(), audioStream, nullptr);
@@ -350,6 +410,7 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
             result.error = QStringLiteral("Cannot finish %1: %2").arg(settings.path, ffmpeg::Error::describe(code));
         }
     }
+    result.stats.totalMs = total.elapsed();
     output.reset();
     if (!result.ok()) {
         QFile::remove(settings.path);

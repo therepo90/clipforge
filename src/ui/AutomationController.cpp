@@ -2,6 +2,7 @@
 
 #include "core/AudioEnvelope.h"
 #include "core/Callouts.h"
+#include "core/EditingDimensions.h"
 #include "core/Compositor.h"
 #include "media/FrameDecoder.h"
 #include "media/ProducePresets.h"
@@ -172,6 +173,7 @@ AutomationResult AutomationController::execute(const QString& tool, const QJsonO
     if (tool == "set_audio_points") return setAudioPoints(arguments);
     if (tool == "set_audio_enhancements") return setAudioEnhancements(arguments);
     if (tool == "export_audio") return exportAudio(arguments);
+    if (tool == "set_editing_dimensions") return setEditingDimensions(arguments);
     return AutomationResult::failure(QStringLiteral("Unknown tool: %1").arg(tool));
 }
 
@@ -211,7 +213,7 @@ AutomationResult AutomationController::state() const {
     const QSize canvas = timeline.canvasSize();
     return {{{"project", QDir::toNativeSeparators(m_window.projectPath())},
              {"unsaved_changes", m_window.hasUnsavedChanges()},
-             {"canvas", QJsonObject{{"width", canvas.width()}, {"height", canvas.height()}}},
+             {"canvas", QJsonObject{{"width", canvas.width()}, {"height", canvas.height()}, {"background", timeline.background().name()}}},
              {"duration_seconds", seconds(timeline.durationUs())},
              {"playhead_seconds", seconds(editor.playheadUs())},
              {"selection", selection},
@@ -242,7 +244,7 @@ AutomationResult AutomationController::snapshot(const QJsonObject& arguments) {
         }
         frame = result.frame->image;
     }
-    QImage image = Compositor::render(canvas, frame, timeline.calloutsAt(position), position);
+    QImage image = Compositor::render(canvas, frame, timeline.calloutsAt(position), position, timeline.background());
     const int maxWidth = arguments["max_width"].toInt(kDefaultSnapshotWidth);
     if (maxWidth > 0 && image.width() > maxWidth) {
         image = image.scaledToWidth(maxWidth, Qt::SmoothTransformation);
@@ -563,7 +565,14 @@ AutomationResult AutomationController::produce(const QJsonObject& arguments) {
         preset = shorter <= 480 ? ProducePreset::Mp4Up480 : shorter <= 720 ? ProducePreset::Mp4Up720 : ProducePreset::Mp4Up1080;
     }
     QDir().mkpath(QFileInfo(path).absolutePath());
-    const ExportSettings settings = m_window.productionSettings(path, preset);
+    QSize custom;
+    if (preset == ProducePreset::Custom) {
+        custom = QSize(arguments["width"].toInt(), arguments["height"].toInt());
+        if (custom.isEmpty()) {
+            return AutomationResult::failure(QStringLiteral("The custom preset needs width and height"));
+        }
+    }
+    const ExportSettings settings = m_window.productionSettings(path, preset, custom);
     const ExportResult result = m_window.runProduction(settings, false);
     if (!result.ok()) {
         return AutomationResult::failure(result.cancelled ? QStringLiteral("Production cancelled") : result.error);
@@ -571,7 +580,14 @@ AutomationResult AutomationController::produce(const QJsonObject& arguments) {
     return {{{"path", QDir::toNativeSeparators(path)},
              {"width", settings.size.width()},
              {"height", settings.size.height()},
-             {"video_encoder", result.videoEncoder}},
+             {"video_encoder", result.videoEncoder},
+             {"frames", result.stats.frames},
+             {"render_seconds", result.stats.totalMs / 1000.0},
+             {"render_fps", result.stats.framesPerSecond()},
+             {"stage_ms", QJsonObject{{"decode", result.stats.decodeMs},
+                                      {"compose", result.stats.composeMs},
+                                      {"convert", result.stats.convertMs},
+                                      {"encode", result.stats.encodeMs}}}},
             {}};
 }
 
@@ -672,5 +688,35 @@ AutomationResult AutomationController::exportAudio(const QJsonObject& arguments)
         return AutomationResult::failure(result.cancelled ? QStringLiteral("Export cancelled") : result.error);
     }
     return {{{"path", QDir::toNativeSeparators(path)}, {"audio_encoder", result.audioEncoder}}, {}};
+}
+
+AutomationResult AutomationController::setEditingDimensions(const QJsonObject& arguments) {
+    TimelineEditor& editor = m_window.m_editor;
+    QSize size = editor.timeline().canvasSize();
+    if (arguments.contains("preset")) {
+        const auto preset = EditingDimensions::fromId(arguments["preset"].toString());
+        if (!preset) {
+            return AutomationResult::failure(QStringLiteral("Unknown preset %1").arg(arguments["preset"].toString()));
+        }
+        size = preset->isRecordingDimensions() ? m_window.recordingDimensions() : preset->size;
+        if (size.isEmpty()) {
+            return AutomationResult::failure(QStringLiteral("Recording dimensions need a video on the timeline"));
+        }
+    }
+    if (arguments.contains("width") || arguments.contains("height")) {
+        size = QSize(arguments["width"].toInt(size.width()), arguments["height"].toInt(size.height()));
+    }
+    if (size.isEmpty()) {
+        return AutomationResult::failure(QStringLiteral("Give a preset or width and height"));
+    }
+    QColor background = editor.timeline().background();
+    if (arguments.contains("background")) {
+        background = QColor(arguments["background"].toString());
+        if (!background.isValid()) {
+            return AutomationResult::failure(QStringLiteral("background is #RRGGBB"));
+        }
+    }
+    editor.setEditingDimensions(size, background, m_window.recordingDimensions());
+    return state();
 }
 } // namespace clipforge

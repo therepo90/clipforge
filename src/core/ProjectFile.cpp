@@ -62,6 +62,7 @@ constexpr auto mediaDuration = "mediaDurationUs";
 constexpr auto hasVideo = "hasVideo";
 constexpr auto hasAudio = "hasAudio";
 constexpr auto audio = "audio";
+constexpr auto background = "background";
 constexpr auto points = "points";
 constexpr auto source = "sourceUs";
 constexpr auto volume = "volume";
@@ -226,7 +227,9 @@ QString ProjectFile::save(const QString& path, const ProjectData& project) {
     const QJsonObject root{
         {key::format, kFormatName},
         {key::version, kFormatVersion},
-        {key::canvas, QJsonObject{{key::width, timeline.canvasSize().width()}, {key::height, timeline.canvasSize().height()}}},
+        {key::canvas, QJsonObject{{key::width, timeline.canvasSize().width()},
+                                  {key::height, timeline.canvasSize().height()},
+                                  {key::background, timeline.background().name()}}},
         {key::clipBin, clipBin},
         {key::groups, groups},
         {key::tracks, tracks},
@@ -266,6 +269,9 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
     ProjectData project;
     const QJsonObject canvas = root.value(QLatin1String(key::canvas)).toObject();
     project.timeline.setCanvasSize({canvas.value(QLatin1String(key::width)).toInt(), canvas.value(QLatin1String(key::height)).toInt()});
+    if (const QColor background(canvas.value(QLatin1String(key::background)).toString()); background.isValid()) {
+        project.timeline.setBackground(background);
+    }
     for (const QJsonValue& media : root.value(QLatin1String(key::clipBin)).toArray()) {
         project.clipBin.append(resolve(projectDir, media.toObject()));
     }

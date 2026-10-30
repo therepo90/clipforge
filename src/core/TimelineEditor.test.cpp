@@ -27,6 +27,53 @@ class TimelineEditorTest : public QObject {
     Q_OBJECT
 
 private slots:
+    void setsTheEditingDimensionsAndBackgroundInOneUndoStep() {
+        TimelineEditor editor;
+        editor.addMedia(video(4 * kSecond), 0, 0);
+
+        editor.setEditingDimensions({1081, 1919}, Qt::white);
+
+        QCOMPARE(editor.timeline().canvasSize(), QSize(1082, 1920));
+        QCOMPARE(editor.timeline().background(), QColor(Qt::white));
+        editor.undo();
+        QCOMPARE(editor.timeline().canvasSize(), QSize(1280, 720));
+        QCOMPARE(editor.timeline().background(), QColor(Qt::black));
+    }
+
+    void keepsCalloutsOnThePictureWhenTheCanvasChangesShape() {
+        TimelineEditor editor;
+        editor.addMedia(video(4 * kSecond), 0, 0);  // 1280×720 canvas
+        CalloutStyle style = Callouts::defaults(CalloutShape::Rectangle);
+        style.rect = {0.5, 0.5, 0.25, 0.25};  // 320×180 px from the centre to the lower right
+        style.fontSize = 0.1;                  // 72 px
+        const ClipId id = editor.addCallout(style, QStringLiteral("Box"));
+
+        // A 720×1280 canvas fits the old 1280×720 picture at 0.5625 scale in its middle.
+        editor.setEditingDimensions({720, 1280}, Qt::black);
+
+        const CalloutStyle& moved = editor.timeline().clip(id)->callout;
+        QCOMPARE(moved.rect.x() * 720, 360.0);
+        QCOMPARE(moved.rect.y() * 1280, 640.0);
+        QVERIFY(std::abs(moved.rect.width() * 720 - 180.0) < 0.01);
+        QVERIFY(std::abs(moved.rect.height() * 1280 - 101.25) < 0.01);
+        QVERIFY(std::abs(moved.fontSize * 1280 - 40.5) < 0.01);
+    }
+
+    void putsCalloutsBackWhenTheCanvasGoesBackToItsShape() {
+        TimelineEditor editor;
+        editor.addMedia(video(4 * kSecond), 0, 0);  // 1280×720 picture and canvas
+        CalloutStyle style = Callouts::defaults(CalloutShape::Rectangle);
+        style.rect = {0.1, 0.2, 0.3, 0.4};
+        const ClipId id = editor.addCallout(style, QStringLiteral("Box"));
+
+        editor.setEditingDimensions({720, 1280}, Qt::black, {1280, 720});
+        editor.setEditingDimensions({1280, 720}, Qt::black, {1280, 720});
+
+        const QRectF back = editor.timeline().clip(id)->callout.rect;
+        QVERIFY2(std::abs(back.x() - 0.1) < 1e-6 && std::abs(back.width() - 0.3) < 1e-6 && std::abs(back.height() - 0.4) < 1e-6,
+                 qPrintable(QStringLiteral("%1 %2 %3 %4").arg(back.x()).arg(back.y()).arg(back.width()).arg(back.height())));
+    }
+
     void raisesTheVolumeOfTheSelectedClipAndUndoesIt() {
         TimelineEditor editor;
         const ClipId id = editor.addMedia(video(4 * kSecond), 0, 0);

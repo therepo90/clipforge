@@ -2,6 +2,8 @@
 
 #include "core/AudioEnvelope.h"
 #include "core/Callouts.h"
+#include "core/Compositor.h"
+#include "core/EditingDimensions.h"
 #include "core/Timecode.h"
 
 #include <QFileInfo>
@@ -81,6 +83,46 @@ ClipId TimelineEditor::addCallout(const CalloutStyle& style, const QString& text
     m_selection = {id};
     commit(next);
     return id;
+}
+
+void TimelineEditor::setEditingDimensions(QSize size, const QColor& background, QSize picture) {
+    const QSize valid = EditingDimensions::valid(size);
+    if (valid == m_timeline.canvasSize() && background == m_timeline.background()) {
+        return;
+    }
+    Timeline next = m_timeline;
+    next.setCanvasSize(valid);
+    next.setBackground(background.isValid() ? background : QColor(Qt::black));
+    // Callouts are stored in canvas fractions; a canvas of another shape would stretch them. They follow the picture
+    // instead: mapped from where the picture sits in the old canvas to where it sits in the new one (both fitted and
+    // centred), so going back to the old size puts them back.
+    const QSize old = m_timeline.canvasSize();
+    if (!old.isEmpty() && old != valid) {
+        const QSizeF shape = picture.isEmpty() ? QSizeF(old) : QSizeF(picture);
+        const QRectF oldPicture = Compositor::fit(shape, QRectF(QPointF(0, 0), QSizeF(old)));
+        const QRectF newPicture = Compositor::fit(shape, QRectF(QPointF(0, 0), QSizeF(valid)));
+        const double scale = newPicture.width() / oldPicture.width();
+        for (const ClipId id : next.clipIds()) {
+            const Clip* clip = next.clip(id);
+            if (clip->kind != ClipKind::Callout) {
+                continue;
+            }
+            CalloutStyle style = clip->callout;
+            const QRectF pixels(style.rect.x() * old.width(), style.rect.y() * old.height(), style.rect.width() * old.width(),
+                                style.rect.height() * old.height());
+            const QPointF topLeft = newPicture.center() + (pixels.topLeft() - oldPicture.center()) * scale;
+            style.rect = QRectF(topLeft.x() / valid.width(), topLeft.y() / valid.height(), pixels.width() * scale / valid.width(),
+                                pixels.height() * scale / valid.height());
+            style.fontSize = style.fontSize * old.height() * scale / valid.height();
+            style.borderWidth = style.borderWidth * std::min(old.width(), old.height()) * scale / std::min(valid.width(), valid.height());
+            Clip changed = *clip;
+            changed.callout = style;
+            const int track = next.trackOf(id);
+            next.removeClip(id);
+            next.placeClip(track, changed);
+        }
+    }
+    commit(next);
 }
 
 void TimelineEditor::setCalloutStyle(ClipId id, const CalloutStyle& style) {

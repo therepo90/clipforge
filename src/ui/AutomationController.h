@@ -46,6 +46,7 @@ private:
     AutomationResult setAudioPoints(const QJsonObject& arguments);
     AutomationResult setAudioEnhancements(const QJsonObject& arguments);
     AutomationResult exportAudio(const QJsonObject& arguments);
+    AutomationResult setEditingDimensions(const QJsonObject& arguments);
 
     // Probes the file and adds it to the Clip Bin when it is not there yet; an error, empty on success.
     QString ensureInClipBin(const QString& path);

@@ -51,10 +51,14 @@ protected:
 } // namespace
 
 PreviewPanel::PreviewPanel(QWidget* parent)
-    : QWidget(parent), m_title(new QLabel(this)), m_info(new QLabel(this)), m_canvas(new FrameView(this)),
+    : QWidget(parent), m_title(new QLabel(this)), m_info(new QToolButton(this)), m_canvas(new FrameView(this)),
       m_seekBar(new ScrubBar(Qt::Horizontal, this)), m_timeLabel(new QLabel(this)) {
     m_title->setObjectName(QStringLiteral("previewTitle"));
     m_info->setObjectName(QStringLiteral("previewInfo"));
+    m_info->setToolTip(tr("Editing dimensions: click to change the canvas size and background"));
+    m_info->setFocusPolicy(Qt::NoFocus);
+    m_info->setCursor(Qt::PointingHandCursor);
+    connect(m_info, &QToolButton::clicked, this, &PreviewPanel::dimensionsRequested);
     m_timeLabel->setObjectName(QStringLiteral("timeDisplay"));
     m_timeLabel->setToolTip(tr("Playhead position / duration (hours:minutes:seconds;frames)"));
     m_seekBar->setRange(0, 0);

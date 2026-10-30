@@ -16,6 +16,7 @@ constexpr std::int64_t kSecond = 1'000'000;
 ProjectData sampleProject(const QString& mediaPath) {
     ProjectData project;
     project.timeline.setCanvasSize({1080, 1920});
+    project.timeline.setBackground(QColor(0x12, 0x34, 0x56));
     Clip video;
     video.mediaPath = mediaPath;
     video.name = QStringLiteral("phone");
@@ -69,6 +70,7 @@ private slots:
 
         QVERIFY2(loaded.has_value(), qPrintable(error));
         QCOMPARE(loaded->timeline.canvasSize(), QSize(1080, 1920));
+        QCOMPARE(loaded->timeline.background(), QColor(0x12, 0x34, 0x56));
         QCOMPARE(loaded->timeline.trackCount(), 2);
         QVERIFY(loaded->timeline.track(1).locked);
         const Clip& video = loaded->timeline.track(0).clips.at(0);

@@ -8,8 +8,10 @@ backgrounds, title cards and music (sorted into Images / Video / Audio), a multi
 selection box, track context menu, track lock and enable), preview with sound, the Audio tab (volume up/down, fades, silence, audio points on a volume line, volume leveling,
 noise removal, Export audio as), Camtasia 8-style callouts (bubbles,
 arrows, sketch motion, keystrokes, highlight, spotlight, blur) edited on the canvas, projects (`*.cfproj`, recent
-projects, `~/Clipforge` as the default folder) and Produce to MP4 (H.264 + AAC) with YouTube and YouTube Shorts
-presets. Agents can drive the open editor over MCP. Not yet: screen recording, macOS.
+projects, `~/Clipforge` as the default folder), editing dimensions (canvas presets, Recording dimensions, background
+colour) and Produce to MP4 (H.264 + AAC; YouTube, YouTube Shorts, editing dimensions or a custom size), rendered on all
+CPU cores with NVENC/QSV/AMF encoding (several times faster than real time). Agents can drive the open editor over
+MCP. Not yet: screen recording, macOS.
 
 ## Setup
 
@@ -35,7 +37,7 @@ Or directly: `cmake --preset windows`, `cmake --build build/windows --config Rel
 on a local pipe that only your user can open, and starts Clipforge when it is not running; the agent's edits show
 live and can be undone. Tools: get_state, snapshot (PNG of a frame), import_media, add_to_timeline, set_playhead,
 split, delete_clips, delete_range, move_clip, trim_clip, add_callout, update_callout, edit_audio, set_audio_points,
-set_audio_enhancements, export_audio, add_track, set_track,
+set_audio_enhancements, export_audio, set_editing_dimensions, add_track, set_track,
 create_group, move_to_group, undo, redo, new_project, open_project, save_project, produce. There is no play tool:
 an agent never makes sound.
 

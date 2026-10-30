@@ -131,8 +131,12 @@ private:
     void produce();
     // Export audio as (Ctrl+D): the timeline's sound alone, to .m4a or .wav.
     void exportAudio();
+    // Editing dimensions (Edit menu, or the size above the preview): canvas size and background.
+    void editDimensions();
+    // The size of the earliest video on the timeline (the Recording dimensions preset); empty without video.
+    QSize recordingDimensions() const;
     // Produce's output size and frame rate for a file at path.
-    ExportSettings productionSettings(const QString& path, ProducePreset preset) const;
+    ExportSettings productionSettings(const QString& path, ProducePreset preset, QSize customSize = {}) const;
     // Renders the timeline on a worker while the event loop runs; with showProgress, a progress dialog that can
     // cancel.
     ExportResult runProduction(const ExportSettings& settings, bool showProgress);
