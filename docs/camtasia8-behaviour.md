@@ -79,7 +79,7 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Click clip | Select it (only it) | ✔ |
 | Ctrl+click / Shift+click | Add to / toggle in the selection | ✔ |
 | Drag clip | Move in time and between tracks; no overlaps | ✔ |
-| Ctrl while dragging | Toggles snapping to clip edges and the playhead | ✔ |
+| Ctrl while dragging | Toggles snapping to clip edges and the playhead | ✔ (every edge of a dragged selection snaps; moves and trims stop exactly at neighbours; drops snap either end; 12 px reach) |
 | Shift+drag clip | Ripple move: later clips on the track move too | ✔ |
 | Drag clip end | Trim in / out, limited by the source media | ✔ |
 | Shift+drag clip end | Ripple trim | ✔ |

@@ -89,6 +89,8 @@ public:
     // Saves unsaved work now (the autosave timer calls this); returns the file written, empty when nothing was.
     QString autosave();
     bool isPreviewFullScreen() const;
+    // The MCP server agents start (next to this executable).
+    static QString clipforgeMcpPath();
 
 protected:
     void closeEvent(QCloseEvent* event) override;

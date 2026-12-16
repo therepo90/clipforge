@@ -6,6 +6,7 @@
 #include "ui/AudioPanel.h"
 #include "ui/AutomationController.h"
 #include "ui/CalloutsPanel.h"
+#include "ui/ClaudeSetupDialog.h"
 #include "ui/EditingDimensionsDialog.h"
 #include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
@@ -21,6 +22,7 @@
 #include <QDataStream>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QLabel>
 #include <QListWidget>
 #include <QMenu>
 #include <QUuid>
@@ -335,6 +337,48 @@ private slots:
 
         const std::int64_t start = editor.timeline().track(0).clips.at(0).startUs;
         QVERIFY2(std::llabs(start - 5 * kSecond) < kSecond / 5, qPrintable(QString::number(start)));
+    }
+
+    void snapsAGroupOfClipsByTheEdgeOfAClipNotUnderTheMouse() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));           // A: 0–2 s
+        editor.dropMedia(editor.view->trackPoint(4 * kSecond, 0)); // B: 4–6 s
+        editor.window.findChild<QToolButton*>(QStringLiteral("addTrackButton"))->click();
+        editor.dropMedia(editor.view->trackPoint(9 * kSecond, 1)); // C on Track 2: 9–11 s
+        QCOMPARE(editor.timeline().trackCount(), 2);
+        const ClipId a = editor.timeline().track(0).clips.at(0).id;
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->trackPoint(kSecond, 0));
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::ShiftModifier, editor.view->trackPoint(5 * kSecond, 0));
+        QCOMPARE(editor.window.editor().selection().size(), 2);
+
+        // Grab B and move the pair so that A's start comes 5 px short of C's start.
+        const QPoint from = editor.view->trackPoint(5 * kSecond, 0);
+        editor.drag(from, editor.view->trackPoint(14 * kSecond, 0) - QPoint(5, 0));
+
+        QCOMPARE(editor.timeline().clip(a)->startUs, 9 * kSecond);
+    }
+
+    void stopsAMovedClipRightAtTheNeighbourInItsWay() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));           // A: 0–2 s
+        editor.dropMedia(editor.view->trackPoint(5 * kSecond, 0)); // B: 5–7 s
+        const ClipId a = editor.timeline().track(0).clips.at(0).id;
+
+        // Dragged far into B: A stops touching it, with no gap.
+        editor.drag(editor.view->trackPoint(kSecond, 0), editor.view->trackPoint(6500 * kSecond / 1000, 0));
+
+        QCOMPARE(editor.timeline().clip(a)->endUs(), 5 * kSecond);
+    }
+
+    void snapsTheEndOfADroppedClip() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(5 * kSecond, 0)); // 5–7 s
+        editor.window.findChild<QToolButton*>(QStringLiteral("addTrackButton"))->click();
+
+        // A 2 s clip dropped on a new track at 2.8 s: its end (4.8 s) snaps to 5 s.
+        editor.dropMedia(editor.view->trackPoint(2800 * kSecond / 1000, 1));
+
+        QCOMPARE(editor.timeline().track(1).clips.at(0).startUs, 3 * kSecond);
     }
 
     void trimsAClipByDraggingItsEnd() {
@@ -669,8 +713,22 @@ private slots:
         QCOMPARE(editor.window.editor().range().endUs, range.endUs);
     }
 
-    void producesWithTheChosenQuality() {
-        ProduceDialog dialog(QStringLiteral("test"), QSize(1280, 720));
+    void setsUpClaudeDesktopFromTheHelpDialog() {
+        QTemporaryDir folder;
+        const QString config = folder.filePath(QStringLiteral("Claude/claude_desktop_config.json"));
+        // Any existing file stands in for clipforge-mcp.exe.
+        const QString mcp = QStringLiteral(CLIPFORGE_FIXTURES_DIR "/README.md");
+        ClaudeSetupDialog dialog(mcp, {config});
+        QVERIFY(!dialog.isSetUp());
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("claudeGuide"))->text().contains(QStringLiteral("clipforge-mcp")));
+
+        QCOMPARE(dialog.addToClaudeDesktop(), QString());
+
+        QVERIFY(dialog.isSetUp());
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("claudeStatus"))->text().contains(QStringLiteral("set up")));
+    }
+
+    void producesWithTheChosenQuality() {        ProduceDialog dialog(QStringLiteral("test"), QSize(1280, 720));
         auto* video = dialog.findChild<QComboBox*>(QStringLiteral("videoQuality"));
         auto* rate = dialog.findChild<QComboBox*>(QStringLiteral("frameRate"));
         auto* audio = dialog.findChild<QComboBox*>(QStringLiteral("audioQuality"));

@@ -27,6 +27,7 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <utility>
 
 namespace clipforge {
@@ -51,7 +52,8 @@ constexpr int kClipInset = 5;
 constexpr int kClipTitleHeight = 17;
 constexpr double kClipRadius = 5.0;
 constexpr int kEdgeGrabPx = 6;
-constexpr int kSnapPx = 8;
+// How close (on screen) an edge must come to a target to snap.
+constexpr int kSnapPx = 12;
 constexpr int kDragThresholdPx = 3;
 constexpr int kMinLabelSpacingPx = 110;
 constexpr int kMinorTicksPerMajor = 5;
@@ -1110,23 +1112,26 @@ void TimelineView::updateMarquee(QPointF position) {
 
 void TimelineView::updateMove(QPointF position, Qt::KeyboardModifiers modifiers) {
     const Timeline& timeline = m_editor.timeline();
-    const Clip* anchor = timeline.clip(m_dragClip);
     m_ripple = (modifiers & Qt::ShiftModifier) != 0;
 
+    // Every start and end of the dragged clips can snap (not only the clip under the mouse): the closest one wins.
     std::int64_t delta = positionFor(position.x()) - positionFor(m_pressPosition.x());
-    // Snap whichever edge of the dragged clip lands closer to a target.
-    const std::int64_t start = anchor->startUs + delta;
-    const std::int64_t snappedStart = snapped(start, m_dragClips, modifiers);
-    const std::int64_t snappedEnd = snapped(start + anchor->durationUs, m_dragClips, modifiers) - anchor->durationUs;
-    m_snapGuideUs.reset();
-    if (snappedStart != start || snappedEnd != start) {
-        const bool byStart = std::llabs(snappedStart - start) <= std::llabs(snappedEnd - start) && snappedStart != start;
-        delta = byStart ? snappedStart - anchor->startUs : snappedEnd - anchor->startUs;
-        m_snapGuideUs = byStart ? snappedStart : snappedEnd + anchor->durationUs;
-    }
-    std::int64_t earliest = anchor->startUs;
+    std::int64_t earliest = std::numeric_limits<std::int64_t>::max();
+    QVector<std::int64_t> edges;
     for (const ClipId id : m_dragClips) {
-        earliest = std::min(earliest, timeline.clip(id)->startUs);
+        const Clip* clip = timeline.clip(id);
+        earliest = std::min(earliest, clip->startUs);
+        edges << clip->startUs << clip->endUs();
+    }
+    const std::optional<QVector<std::int64_t>> targets = snapTargets(m_dragClips, modifiers, true, false);
+    if (targets) {
+        QVector<std::int64_t> moved;
+        for (const std::int64_t edge : edges) {
+            moved << edge + delta;
+        }
+        if (const auto snap = Snapping::snapEdges(moved, *targets, snapThresholdUs())) {
+            delta += snap->offsetUs;
+        }
     }
     delta = std::max(delta, -earliest);
 
@@ -1135,12 +1140,25 @@ void TimelineView::updateMove(QPointF position, Qt::KeyboardModifiers modifiers)
     if (hovered >= 0) {
         trackDelta = std::clamp(hovered, 0, timeline.trackCount() - 1) - m_dragTrack;
     }
-    // Where the move would collide, the ghost stays at the last place that works, so clips stop at neighbours.
+    // Where the move would collide, the clips slide as far as they can: they stop touching the neighbour in the way.
     if (m_editor.moveClips(m_dragClips, trackDelta, delta, m_ripple, false)) {
         m_moveTrackDelta = trackDelta;
         m_moveTimeDelta = delta;
-    } else if (m_editor.moveClips(m_dragClips, m_moveTrackDelta, delta, m_ripple, false)) {
-        m_moveTimeDelta = delta;
+    } else {
+        const int track = m_moveTrackDelta;
+        m_moveTimeDelta = Snapping::reachable(m_moveTimeDelta, delta, [&](std::int64_t d) {
+            return m_editor.moveClips(m_dragClips, track, d, m_ripple, false);
+        });
+    }
+    // The guide shows the edge that sits on a target now (snapped, or stopped at a neighbour).
+    m_snapGuideUs.reset();
+    if (targets) {
+        for (const std::int64_t edge : edges) {
+            if (targets->contains(edge + m_moveTimeDelta)) {
+                m_snapGuideUs = edge + m_moveTimeDelta;
+                break;
+            }
+        }
     }
     update();
 }
@@ -1149,12 +1167,12 @@ void TimelineView::updateTrim(QPointF position, Qt::KeyboardModifiers modifiers)
     m_ripple = (modifiers & Qt::ShiftModifier) != 0;
     const std::int64_t target = snapped(positionFor(position.x()), {m_dragClip}, modifiers);
     const ClipEdge edge = m_drag == DragMode::TrimStart ? ClipEdge::Start : ClipEdge::End;
-    if (m_editor.trimClip(m_dragClip, edge, target, m_ripple, false)) {
-        m_trimUs = target;
-    }
+    // Past a neighbour or the end of the media the edge stops right there instead of where the mouse last was valid.
+    m_trimUs = Snapping::reachable(m_trimUs, target, [&](std::int64_t at) {
+        return m_editor.trimClip(m_dragClip, edge, at, m_ripple, false);
+    });
     update();
 }
-
 void TimelineView::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
         return;
@@ -1213,7 +1231,16 @@ void TimelineView::dragMoveEvent(QDragMoveEvent* event) {
     m_dropActive = true;
     m_dropDurationUs = duration > 0 ? duration : Timeline::kDefaultStillDurationUs;
     m_dropTrack = std::max(trackAtY(event->position().y()), 0);
-    m_dropStartUs = std::max<std::int64_t>(snapped(positionFor(event->position().x()), {}, event->modifiers()), 0);
+    // Either end of the clip being dropped snaps.
+    std::int64_t start = positionFor(event->position().x());
+    m_snapGuideUs.reset();
+    if (const auto targets = snapTargets({}, event->modifiers(), true, false)) {
+        if (const auto snap = Snapping::snapEdges({start, start + m_dropDurationUs}, *targets, snapThresholdUs())) {
+            start += snap->offsetUs;
+            m_snapGuideUs = snap->targetUs;
+        }
+    }
+    m_dropStartUs = std::max<std::int64_t>(start, 0);
     event->acceptProposedAction();
     update();
 }
@@ -1341,13 +1368,12 @@ std::int64_t TimelineView::positionFor(qreal x) const {
     return std::max<std::int64_t>(static_cast<std::int64_t>(seconds * Timecode::kMicrosecondsPerSecond), 0);
 }
 
-std::int64_t TimelineView::snapped(std::int64_t positionUs, const QSet<ClipId>& ignore,
-                                   Qt::KeyboardModifiers modifiers, bool toPlayhead, bool toRangeEnds) const {
+std::optional<QVector<std::int64_t>> TimelineView::snapTargets(const QSet<ClipId>& ignore, Qt::KeyboardModifiers modifiers,
+                                                               bool toPlayhead, bool toRangeEnds) const {
     // Ctrl inverts the snapping setting for the drag at hand.
     const bool active = m_snapping != ((modifiers & Qt::ControlModifier) != 0);
     if (!active) {
-        m_snapGuideUs.reset();
-        return positionUs;
+        return std::nullopt;
     }
     QVector<std::int64_t> targets{0};
     if (toPlayhead && m_snapToPlayhead) {
@@ -1364,10 +1390,22 @@ std::int64_t TimelineView::snapped(std::int64_t positionUs, const QSet<ClipId>& 
             }
         }
     }
-    const auto threshold = static_cast<std::int64_t>(kSnapPx / m_pixelsPerSecond * Timecode::kMicrosecondsPerSecond);
-    const std::int64_t result = Snapping::snap(positionUs, targets, threshold);
+    return targets;
+}
+
+std::int64_t TimelineView::snapThresholdUs() const {
+    return static_cast<std::int64_t>(kSnapPx / m_pixelsPerSecond * Timecode::kMicrosecondsPerSecond);
+}
+
+std::int64_t TimelineView::snapped(std::int64_t positionUs, const QSet<ClipId>& ignore, Qt::KeyboardModifiers modifiers,
+                                   bool toPlayhead, bool toRangeEnds) const {
+    const auto targets = snapTargets(ignore, modifiers, toPlayhead, toRangeEnds);
+    if (!targets) {
+        m_snapGuideUs.reset();
+        return positionUs;
+    }
+    const std::int64_t result = Snapping::snap(positionUs, *targets, snapThresholdUs());
     m_snapGuideUs = result != positionUs ? std::optional(result) : std::nullopt;
     return result;
 }
-
 } // namespace clipforge

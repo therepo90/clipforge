@@ -46,7 +46,12 @@ an agent never makes sound.
 The same as a video: [docs/media/mcp-demo.mp4](docs/media/mcp-demo.mp4) (made by `tools/mcp_demo.py`, which plays
 the agent's part and captures the window after every step).
 
-How to use it:
+**Claude Desktop:** in Clipforge, Help › Edit with Claude (MCP) › *Add Clipforge to Claude Desktop* adds the server to
+`claude_desktop_config.json` (other servers and settings stay; the old file is kept as `.bak`). Quit Claude Desktop
+from its tray icon, start it again, and write requests in a new chat. The same window has the tutorial, example
+requests and buttons that copy the configuration JSON or the Claude Code command.
+
+How to use it with Claude Code:
 
 1. Build Release (`scripts/build.sh release`). Claude Code started in this folder picks the server up from
    `.mcp.json`; approve it when asked. Anywhere else, register it once:

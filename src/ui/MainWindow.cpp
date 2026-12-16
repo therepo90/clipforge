@@ -1,6 +1,7 @@
 #include "ui/MainWindow.h"
 
 #include "automation/AutomationServer.h"
+#include "automation/ClaudeDesktopConfig.h"
 #include "core/ProjectFile.h"
 #include "media/Exporter.h"
 #include "media/FrameRenderer.h"
@@ -8,6 +9,7 @@
 #include "ui/AutomationController.h"
 #include "ui/AudioPanel.h"
 #include "ui/CalloutsPanel.h"
+#include "ui/ClaudeSetupDialog.h"
 #include "ui/EditingDimensionsDialog.h"
 #include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
@@ -438,6 +440,9 @@ void MainWindow::createMenus() {
     tools->addAction(makeDisabledAction(tr("Record the screen"), QKeySequence(Qt::CTRL | Qt::Key_R), IconKind::Record));
 
     QMenu* help = menuBar()->addMenu(tr("&Help"));
+    help->addAction(Icons::icon(IconKind::Callouts), tr("Edit with &Claude (MCP)..."), this, [this] {
+        ClaudeSetupDialog(clipforgeMcpPath(), ClaudeDesktopConfig::configPaths(), this).exec();
+    });
     help->addAction(Icons::icon(IconKind::Keyboard), tr("&Keyboard shortcuts..."), this, [this] {
         ShortcutsDialog(shortcutGroups(), this).exec();
     });
@@ -1132,6 +1137,14 @@ QString MainWindow::autosave() {
     qInfo("autosaved the untitled project to %s", qPrintable(path));
     statusBar()->showMessage(tr("Autosaved to %1 (File › Recent projects)").arg(QDir::toNativeSeparators(path)), kStatusMessageMs);
     return path;
+}
+
+QString MainWindow::clipforgeMcpPath() {
+#if defined(Q_OS_WIN)
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge-mcp.exe"));
+#else
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge-mcp"));
+#endif
 }
 
 bool MainWindow::isPreviewFullScreen() const { return m_preview->isFullScreen(); }

@@ -161,6 +161,11 @@ private:
     std::int64_t positionFor(qreal x) const;
     // Snaps to clip edges (and, with toPlayhead, the playhead and its handles; with toRangeEnds, only the handles)
     // unless Ctrl inverts the setting.
+    // What can be snapped to (0, clip edges except ignore's, the playhead and/or the selection's ends); nullopt when
+    // snapping is off for this drag (the setting, inverted while Ctrl is held).
+    std::optional<QVector<std::int64_t>> snapTargets(const QSet<ClipId>& ignore, Qt::KeyboardModifiers modifiers, bool toPlayhead,
+                                                     bool toRangeEnds) const;
+    std::int64_t snapThresholdUs() const;
     std::int64_t snapped(std::int64_t positionUs, const QSet<ClipId>& ignore, Qt::KeyboardModifiers modifiers,
                          bool toPlayhead = true, bool toRangeEnds = false) const;
 

@@ -61,6 +61,7 @@ target_link_libraries(clipforge_core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent Q
 add_library(clipforge_automation STATIC
     src/automation/AutomationServer.cpp
     src/automation/AutomationTools.cpp
+    src/automation/ClaudeDesktopConfig.cpp
     src/automation/McpServer.cpp
     src/automation/PipeConnection.cpp
 )
@@ -71,6 +72,7 @@ add_library(clipforge_ui STATIC
     src/ui/AudioPanel.cpp
     src/ui/AutomationController.cpp
     src/ui/CalloutsPanel.cpp
+    src/ui/ClaudeSetupDialog.cpp
     src/ui/ClipBinPanel.cpp
     src/ui/EditingDimensionsDialog.cpp
     src/ui/FrameView.cpp
@@ -163,6 +165,8 @@ clipforge_add_test(McpServerTest src/automation/McpServer.test.cpp)
 target_link_libraries(McpServerTest PRIVATE clipforge_automation)
 clipforge_add_test(AutomationServerTest src/automation/AutomationServer.test.cpp)
 target_link_libraries(AutomationServerTest PRIVATE clipforge_automation)
+clipforge_add_test(ClaudeDesktopConfigTest src/automation/ClaudeDesktopConfig.test.cpp)
+target_link_libraries(ClaudeDesktopConfigTest PRIVATE clipforge_automation)
 clipforge_add_test(TimecodeTest src/core/Timecode.test.cpp)
 clipforge_add_test(TimelineTest src/core/Timeline.test.cpp)
 clipforge_add_test(TimelineEditorTest src/core/TimelineEditor.test.cpp)
