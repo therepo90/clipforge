@@ -106,6 +106,7 @@ AudioDecoder::~AudioDecoder() = default;
 
 QString AudioDecoder::open(const QString& path) {
     m_state.reset();
+    m_path = path;
     auto state = std::make_unique<State>();
 
     AVFormatContext* raw = nullptr;

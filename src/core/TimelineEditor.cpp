@@ -300,6 +300,11 @@ void TimelineEditor::setPlayhead(std::int64_t positionUs) {
     emit changed();
 }
 
+void TimelineEditor::movePlayhead(std::int64_t positionUs) {
+    m_playheadUs = std::max<std::int64_t>(positionUs, 0);
+    emit changed();
+}
+
 void TimelineEditor::setRangeIn(std::int64_t positionUs) {
     m_inUs = std::min(std::max<std::int64_t>(positionUs, 0), m_outUs);
     m_playheadUs = m_inUs;

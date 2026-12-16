@@ -22,6 +22,8 @@ public:
 
     // Returns an error message, empty on success.
     QString open(const QString& path);
+    // The file last opened.
+    const QString& path() const { return m_path; }
 
     // Fills frames × kChannels samples starting at sample firstSample of the media (sample = one frame at
     // kSampleRate; positions are counted in samples so consecutive reads join without rounding gaps). Where the
@@ -38,6 +40,7 @@ private:
     struct State;
     // FFmpeg types stay out of this header (ADR 0002).
     std::unique_ptr<State> m_state;
+    QString m_path;
 };
 
 } // namespace clipforge

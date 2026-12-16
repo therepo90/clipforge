@@ -38,7 +38,15 @@ constexpr int kHeaderWidth = 130;
 constexpr int kContentPadding = 16;
 constexpr int kRulerHeight = 40;
 constexpr int kAddTrackRowHeight = 34;
-constexpr int kTrackHeight = 72;
+// Track height at the default zoom and below; zooming in makes tracks taller (more room for waveforms and the
+// volume line), up to kMaxTrackHeight.
+constexpr int kBaseTrackHeight = 96;
+constexpr int kMaxTrackHeight = 200;
+// The most a track grows to fill a tall timeline panel.
+constexpr int kMaxFillTrackHeight = 320;
+constexpr double kBasePixelsPerSecond = 12.0;
+// Each doubling of the zoom past the default adds this share of the base height.
+constexpr double kTrackGrowthPerZoomDoubling = 0.4;
 constexpr int kClipInset = 5;
 constexpr int kClipTitleHeight = 17;
 constexpr double kClipRadius = 5.0;
@@ -48,7 +56,7 @@ constexpr int kDragThresholdPx = 3;
 constexpr int kMinLabelSpacingPx = 110;
 constexpr int kMinorTicksPerMajor = 5;
 // Share of a video clip's body given to its sound.
-constexpr double kAudioStripShare = 0.38;
+constexpr double kAudioStripShare = 0.5;
 // Audio mode: the volume line spans 0 % (strip bottom) to this volume (strip top); 100 % sits in the middle.
 constexpr double kVolumeDisplayMax = 2.0;
 constexpr double kAudioPointRadius = 4.5;
@@ -134,8 +142,29 @@ void TimelineView::setThumbnails(const ThumbnailCache* thumbnails) {
 
 void TimelineView::setPixelsPerSecond(double pixelsPerSecond) {
     m_pixelsPerSecond = pixelsPerSecond;
+    // Track heights follow the zoom.
+    updateGeometry();
+    m_scrollY = std::clamp(m_scrollY, 0, maxScrollY());
+    placeAddTrackButton();
     emit contentWidthChanged();
+    emit verticalRangeChanged();
     update();
+}
+
+int TimelineView::trackHeight() const {
+    // Tracks share the room the panel has (a timeline dragged taller makes everything on it larger), and grow
+    // with the zoom when that is more.
+    const int tracks = std::max(m_editor.timeline().trackCount(), 1);
+    const int filling = (height() - kRulerHeight - kAddTrackRowHeight) / tracks;
+    return std::max(zoomTrackHeight(), std::min(filling, kMaxFillTrackHeight));
+}
+
+int TimelineView::zoomTrackHeight() const {
+    if (m_pixelsPerSecond <= kBasePixelsPerSecond) {
+        return kBaseTrackHeight;
+    }
+    const double growth = 1.0 + kTrackGrowthPerZoomDoubling * std::log2(m_pixelsPerSecond / kBasePixelsPerSecond);
+    return std::min(kMaxTrackHeight, static_cast<int>(std::lround(kBaseTrackHeight * growth)));
 }
 
 void TimelineView::setSnapping(bool enabled, bool toClipEdges, bool toPlayhead) {
@@ -253,15 +282,18 @@ int TimelineView::contentX(std::int64_t positionUs) const {
 }
 
 QPoint TimelineView::trackPoint(std::int64_t positionUs, int track) const {
-    return {qRound(xFor(positionUs)), trackTop(track) + kTrackHeight / 2};
+    return {qRound(xFor(positionUs)), trackTop(track) + trackHeight() / 2};
 }
 
 QPoint TimelineView::rulerPoint(std::int64_t positionUs) const { return {qRound(xFor(positionUs)), kRulerHeight - 6}; }
 
-QSize TimelineView::sizeHint() const { return {800, requiredHeight()}; }
+// From the base height: the filled height depends on the widget's own height.
+QSize TimelineView::sizeHint() const {
+    return {800, kRulerHeight + kAddTrackRowHeight + m_editor.timeline().trackCount() * zoomTrackHeight()};
+}
 
 // The ruler, the add-track row and one track; more tracks scroll under the ruler.
-QSize TimelineView::minimumSizeHint() const { return {kHeaderWidth + 100, kRulerHeight + kAddTrackRowHeight + kTrackHeight}; }
+QSize TimelineView::minimumSizeHint() const { return {kHeaderWidth + 100, kRulerHeight + kAddTrackRowHeight + trackHeight()}; }
 
 void TimelineView::onEditorChanged() {
     updateGeometry();
@@ -415,14 +447,14 @@ void TimelineView::paintTracks(QPainter& painter) const {
     for (int index = 0; index < timeline.trackCount(); ++index) {
         const Track& track = timeline.track(index);
         const int top = trackTop(index);
-        painter.fillRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight, index % 2 == 0 ? kRowA : kRowB);
+        painter.fillRect(kHeaderWidth, top, width() - kHeaderWidth, trackHeight(), index % 2 == 0 ? kRowA : kRowB);
         if (track.locked) {
             // Hatching shows the track is out of reach of edits.
             painter.save();
-            painter.setClipRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight);
+            painter.setClipRect(kHeaderWidth, top, width() - kHeaderWidth, trackHeight());
             painter.setPen(QPen(QColor(255, 255, 255, 14), 6));
-            for (int x = kHeaderWidth - kTrackHeight; x < width(); x += 18) {
-                painter.drawLine(x, top + kTrackHeight, x + kTrackHeight, top);
+            for (int x = kHeaderWidth - trackHeight(); x < width(); x += 18) {
+                painter.drawLine(x, top + trackHeight(), x + trackHeight(), top);
             }
             painter.restore();
         }
@@ -430,7 +462,7 @@ void TimelineView::paintTracks(QPainter& painter) const {
         painter.drawLine(0, top, width(), top);
 
         painter.save();
-        painter.setClipRect(kHeaderWidth, top, width() - kHeaderWidth, kTrackHeight);
+        painter.setClipRect(kHeaderWidth, top, width() - kHeaderWidth, trackHeight());
         // A disabled track's clips stay visible but faded: they are out of the scene.
         painter.setOpacity(track.enabled ? 1.0 : 0.35);
         for (const Clip& clip : track.clips) {
@@ -484,17 +516,17 @@ void TimelineView::paintTrackHeader(QPainter& painter, int index) const {
     QLinearGradient background(0, 0, kHeaderWidth, 0);
     background.setColorAt(0, Colors::raised);
     background.setColorAt(1, Colors::window);
-    painter.fillRect(0, top, kHeaderWidth, kTrackHeight, background);
+    painter.fillRect(0, top, kHeaderWidth, trackHeight(), background);
     painter.setPen(Colors::shadow);
     painter.drawLine(0, top, kHeaderWidth, top);
-    painter.drawLine(kHeaderWidth - 1, top, kHeaderWidth - 1, top + kTrackHeight);
+    painter.drawLine(kHeaderWidth - 1, top, kHeaderWidth - 1, top + trackHeight());
 
     QFont font = painter.font();
     font.setPixelSize(12);
     font.setBold(true);
     painter.setFont(font);
     painter.setPen(track.locked || !track.enabled ? Colors::textDim : Colors::text);
-    const QRect nameRect(14, top, kHeaderWidth - 74, kTrackHeight);
+    const QRect nameRect(14, top, kHeaderWidth - 74, trackHeight());
     painter.drawText(nameRect, Qt::AlignVCenter | Qt::AlignLeft,
                      QFontMetrics(font).elidedText(m_editor.timeline().trackName(index), Qt::ElideRight, nameRect.width()));
 
@@ -527,7 +559,7 @@ void TimelineView::paintClip(QPainter& painter, const Clip& clip, int track, std
                              std::int64_t durationUs, bool ghost) const {
     const QRectF box(xFor(startUs), trackTop(track) + kClipInset,
                      static_cast<double>(durationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
-                     kTrackHeight - 2 * kClipInset);
+                     trackHeight() - 2 * kClipInset);
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
     QPainterPath shape;
@@ -619,7 +651,7 @@ void TimelineView::setAudioMode(bool on) {
 QRectF TimelineView::audioStrip(const Clip& clip, int track) const {
     const QRectF body(xFor(clip.startUs), trackTop(track) + kClipInset + kClipTitleHeight,
                       static_cast<double>(clip.durationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
-                      kTrackHeight - 2 * kClipInset - kClipTitleHeight);
+                      trackHeight() - 2 * kClipInset - kClipTitleHeight);
     // In audio mode the sound takes the whole clip, so the line has room to be dragged.
     const double height = clip.hasVideo && !m_audioMode ? body.height() * kAudioStripShare : body.height();
     return {body.left(), body.bottom() - height, body.width(), height};
@@ -909,7 +941,7 @@ void TimelineView::paintDropGhost(QPainter& painter) const {
     }
     const bool newTrack = m_dropTrack >= m_editor.timeline().trackCount();
     const int top = newTrack ? trackTop(m_editor.timeline().trackCount() - 1) - kAddTrackRowHeight : trackTop(m_dropTrack);
-    const int rowHeight = newTrack ? kAddTrackRowHeight : kTrackHeight;
+    const int rowHeight = newTrack ? kAddTrackRowHeight : trackHeight();
     const QRectF box(xFor(m_dropStartUs), top + kClipInset,
                      static_cast<double>(m_dropDurationUs) / Timecode::kMicrosecondsPerSecond * m_pixelsPerSecond,
                      rowHeight - 2 * kClipInset);
@@ -1023,7 +1055,8 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event) {
 
     switch (m_drag) {
     case DragMode::Playhead:
-        m_editor.setPlayhead(positionFor(position.x()));
+        // The playhead snaps to clip edges and the selection's ends (Ctrl: no snapping).
+        m_editor.setPlayhead(snapped(positionFor(position.x()), {}, event->modifiers(), false, true));
         emit userSeeked();
         break;
     case DragMode::RangeIn:
@@ -1061,7 +1094,7 @@ void TimelineView::updateMarquee(QPointF position) {
     QSet<ClipId> touched = m_marqueeBase;
     const Timeline& timeline = m_editor.timeline();
     for (int index = 0; index < timeline.trackCount(); ++index) {
-        const QRectF row(kHeaderWidth, trackTop(index), width() - kHeaderWidth, kTrackHeight);
+        const QRectF row(kHeaderWidth, trackTop(index), width() - kHeaderWidth, trackHeight());
         if (!row.intersects(area)) {
             continue;
         }
@@ -1160,7 +1193,7 @@ void TimelineView::wheelEvent(QWheelEvent* event) {
         emit scrollRequested(-steps * 60);
         event->accept();
     } else if (maxScrollY() > 0) {
-        emit verticalScrollRequested(steps * kTrackHeight / 2);
+        emit verticalScrollRequested(steps * trackHeight() / 2);
         event->accept();
     } else {
         event->ignore();
@@ -1205,6 +1238,7 @@ void TimelineView::dropEvent(QDropEvent* event) {
 }
 
 void TimelineView::resizeEvent(QResizeEvent*) {
+    update();
     m_scrollY = std::clamp(m_scrollY, 0, maxScrollY());
     placeAddTrackButton();
     emit contentWidthChanged();
@@ -1277,24 +1311,24 @@ QRectF TimelineView::outHandleRect() const {
     return {xFor(m_editor.range().endUs) + 1, kRulerHeight - kHandleHeight - 2, kHandleWidth, kHandleHeight};
 }
 
-QRect TimelineView::eyeRect(int track) const { return {kHeaderWidth - 56, trackTop(track) + (kTrackHeight - 18) / 2, 18, 18}; }
+QRect TimelineView::eyeRect(int track) const { return {kHeaderWidth - 56, trackTop(track) + (trackHeight() - 18) / 2, 18, 18}; }
 
 QRect TimelineView::lockRect(int track) const {
-    return {kHeaderWidth - 32, trackTop(track) + (kTrackHeight - 18) / 2, 14, 18};
+    return {kHeaderWidth - 32, trackTop(track) + (trackHeight() - 18) / 2, 14, 18};
 }
 
-int TimelineView::trackTop(int index) const { return height() + m_scrollY - (index + 1) * kTrackHeight; }
+int TimelineView::trackTop(int index) const { return height() + m_scrollY - (index + 1) * trackHeight(); }
 
 int TimelineView::trackAtY(qreal y) const {
     if (y < kRulerHeight) {
         return -1;
     }
-    const int fromBottom = static_cast<int>((height() + m_scrollY - y) / kTrackHeight);
+    const int fromBottom = static_cast<int>((height() + m_scrollY - y) / trackHeight());
     return std::min(fromBottom, m_editor.timeline().trackCount());
 }
 
 int TimelineView::requiredHeight() const {
-    return kRulerHeight + kAddTrackRowHeight + m_editor.timeline().trackCount() * kTrackHeight;
+    return kRulerHeight + kAddTrackRowHeight + m_editor.timeline().trackCount() * trackHeight();
 }
 
 qreal TimelineView::xFor(std::int64_t positionUs) const {
@@ -1308,7 +1342,7 @@ std::int64_t TimelineView::positionFor(qreal x) const {
 }
 
 std::int64_t TimelineView::snapped(std::int64_t positionUs, const QSet<ClipId>& ignore,
-                                   Qt::KeyboardModifiers modifiers, bool toPlayhead) const {
+                                   Qt::KeyboardModifiers modifiers, bool toPlayhead, bool toRangeEnds) const {
     // Ctrl inverts the snapping setting for the drag at hand.
     const bool active = m_snapping != ((modifiers & Qt::ControlModifier) != 0);
     if (!active) {
@@ -1318,6 +1352,8 @@ std::int64_t TimelineView::snapped(std::int64_t positionUs, const QSet<ClipId>& 
     QVector<std::int64_t> targets{0};
     if (toPlayhead && m_snapToPlayhead) {
         targets << m_editor.playheadUs() << m_editor.range().startUs << m_editor.range().endUs;
+    } else if (toRangeEnds && m_snapToPlayhead && !m_editor.range().isEmpty()) {
+        targets << m_editor.range().startUs << m_editor.range().endUs;
     }
     if (m_snapToEdges) {
         const Timeline& timeline = m_editor.timeline();

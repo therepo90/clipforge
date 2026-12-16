@@ -1,6 +1,6 @@
 # 0006. Audio playback and waveforms
 
-- Status: Accepted
+- Status: Accepted (Amended by 0015)
 - Date: 2026-10-29
 - Amends: [0005](0005-editing-model-and-preview.md) (playback clock)
 

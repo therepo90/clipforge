@@ -5,6 +5,12 @@
 #include "ui/FrameView.h"
 
 #include <QAction>
+#include <QCloseEvent>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QScreen>
+#include <QTimer>
+#include <functional>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
@@ -48,6 +54,36 @@ protected:
     }
 };
 
+// The full screen window: black, the canvas in the middle; Esc, a double-click or closing it leaves full screen.
+class FullScreenWindow final : public QWidget {
+public:
+    explicit FullScreenWindow(std::function<void()> leave) : m_leave(std::move(leave)) {
+        setWindowTitle(QObject::tr("Clipforge preview"));
+        setAutoFillBackground(true);
+        QPalette black = palette();
+        black.setColor(QPalette::Window, Qt::black);
+        setPalette(black);
+        setFocusPolicy(Qt::StrongFocus);
+    }
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        if (event->key() == Qt::Key_Escape) {
+            m_leave();
+            return;
+        }
+        QWidget::keyPressEvent(event);
+    }
+    void mouseDoubleClickEvent(QMouseEvent*) override { m_leave(); }
+    void closeEvent(QCloseEvent* event) override {
+        event->ignore();
+        m_leave();
+    }
+
+private:
+    std::function<void()> m_leave;
+};
+
 } // namespace
 
 PreviewPanel::PreviewPanel(QWidget* parent)
@@ -74,6 +110,13 @@ PreviewPanel::PreviewPanel(QWidget* parent)
     headerLayout->addWidget(m_title);
     headerLayout->addStretch();
     headerLayout->addWidget(m_info);
+    m_fullScreenButton = new QToolButton(header);
+    m_fullScreenButton->setObjectName(QStringLiteral("previewInfo"));
+    m_fullScreenButton->setFocusPolicy(Qt::NoFocus);
+    m_fullScreenButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_fullScreenButton->setIconSize(QSize(16, 16));
+    m_fullScreenButton->hide();
+    headerLayout->addWidget(m_fullScreenButton);
 
     auto* transport = new QWidget(this);
     transport->setObjectName(QStringLiteral("transport"));
@@ -104,13 +147,13 @@ PreviewPanel::PreviewPanel(QWidget* parent)
     seekLayout->setContentsMargins(12, 8, 12, 0);
     seekLayout->addWidget(m_seekBar);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-    layout->addWidget(header);
-    layout->addWidget(m_canvas, 1);
-    layout->addWidget(seekRow);
-    layout->addWidget(transport);
+    m_layout = new QVBoxLayout(this);
+    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setSpacing(0);
+    m_layout->addWidget(header);
+    m_layout->addWidget(m_canvas, 1);
+    m_layout->addWidget(seekRow);
+    m_layout->addWidget(transport);
 
     connect(m_seekBar, &QSlider::valueChanged, this,
             [this](int value) { emit seekRequested(value * kMicrosecondsPerSliderStep); });
@@ -143,6 +186,59 @@ void PreviewPanel::setDuration(std::int64_t durationUs) {
 void PreviewPanel::setTitle(const QString& title, const QString& info) {
     m_title->setText(title);
     m_info->setText(info);
+}
+
+PreviewPanel::~PreviewPanel() {
+    // The full screen window has no parent; the canvas comes home before it goes.
+    if (m_fullScreenWindow != nullptr) {
+        if (m_fullScreen) {
+            m_fullScreenWindow->layout()->removeWidget(m_canvas);
+            m_canvas->setParent(this);
+        }
+        delete m_fullScreenWindow;
+    }
+}
+
+void PreviewPanel::setFullScreenAction(QAction* action) {
+    m_fullScreenButton->setDefaultAction(action);
+    m_fullScreenButton->show();
+}
+
+void PreviewPanel::setFullScreen(bool on) {
+    if (on == m_fullScreen) {
+        return;
+    }
+    m_fullScreen = on;
+    if (on) {
+        if (m_fullScreenWindow == nullptr) {
+            m_fullScreenWindow = new FullScreenWindow([this] { setFullScreen(false); });
+            auto* layout = new QVBoxLayout(m_fullScreenWindow);
+            layout->setContentsMargins(0, 0, 0, 0);
+        }
+        // The main window's keys (Space, arrows, Alt+Enter...) work in full screen too.
+        for (QAction* action : window()->actions()) {
+            if (!m_fullScreenWindow->actions().contains(action)) {
+                m_fullScreenWindow->addAction(action);
+            }
+        }
+        m_layout->removeWidget(m_canvas);
+        m_fullScreenWindow->layout()->addWidget(m_canvas);
+        // On the screen the editor is on.
+        if (QScreen* screen = window()->screen()) {
+            m_fullScreenWindow->setGeometry(screen->geometry());
+        }
+        m_fullScreenWindow->showFullScreen();
+        m_fullScreenWindow->raise();
+        m_fullScreenWindow->activateWindow();
+        m_fullScreenWindow->setFocus();
+    } else {
+        m_fullScreenWindow->layout()->removeWidget(m_canvas);
+        m_layout->insertWidget(1, m_canvas, 1);
+        m_canvas->show();
+        m_fullScreenWindow->hide();
+        window()->activateWindow();
+    }
+    emit fullScreenChanged(on);
 }
 
 void PreviewPanel::updateTimeLabel() {

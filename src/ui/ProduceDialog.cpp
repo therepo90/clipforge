@@ -1,6 +1,8 @@
 #include "ui/ProduceDialog.h"
 
 #include "core/EditingDimensions.h"
+#include "core/TimelineEditor.h"
+#include "media/Exporter.h"
 #include "media/ProducePresets.h"
 #include "ui/Workspace.h"
 
@@ -24,6 +26,14 @@ namespace clipforge {
 namespace {
 
 const QString kDefaultName = QStringLiteral("Untitled Project");
+// Video bit rates offered besides Automatic (Mbit/s), frame rates, and AAC bit rates (kbit/s).
+constexpr int kVideoMbits[] = {4, 8, 12, 20, 40};
+const char* const kVideoNames[] = {"Low", "Medium", "High", "Very high", "Maximum"};
+constexpr int kFrameRates[] = {24, 25, 30, 50, 60};
+constexpr int kAudioKbits[] = {96, 128, 160, 192, 256, 320};
+constexpr int kDefaultAudioKbits = 160;
+
+QString mbits(std::int64_t bitsPerSecond) { return QStringLiteral("%1 Mbit/s").arg(bitsPerSecond / 1e6, 0, 'f', 1); }
 
 // A name that does not overwrite an earlier production: "Name", "Name (2)", ...
 QString freePath(const QString& folder, const QString& name) {
@@ -83,6 +93,29 @@ ProduceDialog::ProduceDialog(const QString& projectName, QSize canvas, QWidget* 
     m_preset->setToolTip(tr("YouTube presets make a fixed frame; a project of another shape is fitted in it over a "
                             "blurred copy of itself"));
 
+    m_videoQuality = new QComboBox(this);
+    m_videoQuality->setObjectName(QStringLiteral("videoQuality"));
+    m_videoQuality->addItem(QString(), 0);
+    for (std::size_t index = 0; index < std::size(kVideoMbits); ++index) {
+        m_videoQuality->addItem(tr("%1 (%2 Mbit/s)").arg(tr(kVideoNames[index])).arg(kVideoMbits[index]),
+                                static_cast<qlonglong>(kVideoMbits[index]) * 1'000'000);
+    }
+    m_videoQuality->setToolTip(tr("H.264 video bit rate: higher is sharper (text, fast motion) and makes a larger file"));
+    m_frameRate = new QComboBox(this);
+    m_frameRate->setObjectName(QStringLiteral("frameRate"));
+    for (const int rate : kFrameRates) {
+        m_frameRate->addItem(rate == TimelineEditor::kFramesPerSecond ? tr("%1 fps (editing rate)").arg(rate) : tr("%1 fps").arg(rate), rate);
+    }
+    m_frameRate->setCurrentIndex(m_frameRate->findData(TimelineEditor::kFramesPerSecond));
+    m_audioQuality = new QComboBox(this);
+    m_audioQuality->setObjectName(QStringLiteral("audioQuality"));
+    for (const int kbits : kAudioKbits) {
+        m_audioQuality->addItem(tr("AAC %1 kbit/s, 48 kHz stereo").arg(kbits), kbits * 1000);
+    }
+    m_audioQuality->setCurrentIndex(m_audioQuality->findData(kDefaultAudioKbits * 1000));
+    connect(m_frameRate, &QComboBox::currentIndexChanged, this, &ProduceDialog::updateAutomaticQuality);
+    connect(m_width, &QSpinBox::valueChanged, this, &ProduceDialog::updateAutomaticQuality);
+    connect(m_height, &QSpinBox::valueChanged, this, &ProduceDialog::updateAutomaticQuality);
     auto* browse = new QPushButton(tr("..."), this);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString folder = QFileDialog::getExistingDirectory(this, tr("Folder"), m_folder->text());
@@ -108,7 +141,12 @@ ProduceDialog::ProduceDialog(const QString& projectName, QSize canvas, QWidget* 
         form->setRowVisible(m_customRow, custom);
     };
     connect(m_preset, &QComboBox::currentIndexChanged, this, showCustom);
+    connect(m_preset, &QComboBox::currentIndexChanged, this, &ProduceDialog::updateAutomaticQuality);
     showCustom();
+    form->addRow(tr("Video quality"), m_videoQuality);
+    form->addRow(tr("Frame rate"), m_frameRate);
+    form->addRow(tr("Audio quality"), m_audioQuality);
+    updateAutomaticQuality();
     form->addRow(tr("Production name"), m_name);
     form->addRow(tr("Folder"), folderRow);
     form->addRow(buttons);
@@ -121,6 +159,22 @@ QString ProduceDialog::outputPath() const {
 }
 
 ProducePreset ProduceDialog::preset() const { return static_cast<ProducePreset>(m_preset->currentData().toInt()); }
+
+void ProduceDialog::updateAutomaticQuality() {
+    ExportSettings settings = ProducePresets::settings(preset(), m_canvas, {}, customSize());
+    settings.framesPerSecond = m_frameRate->currentData().toInt();
+    const std::int64_t rate = settings.videoBitRate > 0 ? settings.videoBitRate
+                                                        : Exporter::automaticVideoBitRate(settings.size, settings.framesPerSecond);
+    m_videoQuality->setItemText(0, tr("Automatic for %1 × %2 (%3)").arg(settings.size.width()).arg(settings.size.height()).arg(mbits(rate)));
+}
+
+void ProduceDialog::applyQuality(ExportSettings& settings) const {
+    settings.framesPerSecond = m_frameRate->currentData().toInt();
+    if (const qlonglong chosen = m_videoQuality->currentData().toLongLong(); chosen > 0) {
+        settings.videoBitRate = chosen;
+    }
+    settings.audioBitRate = m_audioQuality->currentData().toInt();
+}
 
 QSize ProduceDialog::customSize() const { return EditingDimensions::valid({m_width->value(), m_height->value()}); }
 

@@ -54,6 +54,7 @@ enum class IconKind {
     FadeIn,
     FadeOut,
     Silence,
+    FullScreen,
 };
 
 // The editor's icons, drawn as vector line art so they stay sharp at any scale and need no image files.

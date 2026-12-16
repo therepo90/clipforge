@@ -26,12 +26,36 @@ void AudioMixer::setTimeline(const Timeline& timeline) {
             m_clips.push_back(*clip);
         }
     }
-    // Keep decoders of clips that are still there, so a restart continues without reopening files.
+    // Keep decoders of clips that are still there, so a restart continues without reopening files; the others
+    // become spares for clips of the same file.
     const auto gone = [this](ClipId id) {
         return std::none_of(m_clips.begin(), m_clips.end(), [&](const Clip& c) { return c.id == id; });
     };
     for (auto it = m_decoders.begin(); it != m_decoders.end();) {
-        it = gone(it->first) ? m_decoders.erase(it) : std::next(it);
+        if (gone(it->first)) {
+            m_spare.emplace(it->second->path(), std::move(it->second));
+            it = m_decoders.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    // Spares of files no longer on the timeline are closed.
+    for (auto it = m_spare.begin(); it != m_spare.end();) {
+        const bool used = std::any_of(m_clips.begin(), m_clips.end(), [&](const Clip& c) { return c.mediaPath == it->first; });
+        it = used ? std::next(it) : m_spare.erase(it);
+    }
+    // One open decoder per file before playback starts: opening takes tens of milliseconds, too long to do in the
+    // middle of the sound where a clip starts.
+    for (const Clip& clip : m_clips) {
+        const bool open = m_spare.contains(clip.mediaPath) ||
+                          std::any_of(m_decoders.begin(), m_decoders.end(), [&](const auto& entry) { return entry.second->path() == clip.mediaPath; });
+        if (!open) {
+            auto decoder = std::make_unique<AudioDecoder>();
+            ++m_opened;
+            if (decoder->open(clip.mediaPath).isEmpty()) {
+                m_spare.emplace(clip.mediaPath, std::move(decoder));
+            }
+        }
     }
     for (auto it = m_effects.begin(); it != m_effects.end();) {
         it = gone(it->first) ? m_effects.erase(it) : std::next(it);
@@ -51,7 +75,7 @@ void AudioMixer::mix(std::int64_t firstSample, float* out, int frames) {
         if (to <= from) {
             continue;
         }
-        AudioDecoder* decoder = decoderFor(clip);
+        AudioDecoder* decoder = decoderFor(clip, firstSample, lastSample);
         if (decoder == nullptr) {
             continue;
         }
@@ -111,14 +135,33 @@ AudioMixer::ClipEffects& AudioMixer::effectsFor(const Clip& clip) {
     return *slot;
 }
 
-AudioDecoder* AudioMixer::decoderFor(const Clip& clip) {
+AudioDecoder* AudioMixer::decoderFor(const Clip& clip, std::int64_t firstSample, std::int64_t lastSample) {
     if (m_failed.contains(clip.id)) {
         return nullptr;
     }
     if (const auto found = m_decoders.find(clip.id); found != m_decoders.end()) {
         return found->second.get();
     }
+    // Decoders of the same file held by clips that are not heard in this block go back to the spares.
+    for (auto it = m_decoders.begin(); it != m_decoders.end();) {
+        const auto holder = std::find_if(m_clips.begin(), m_clips.end(), [&](const Clip& c) { return c.id == it->first; });
+        const bool heard = holder != m_clips.end() && AudioDecoder::sampleAt(holder->startUs) < lastSample &&
+                           AudioDecoder::sampleAt(holder->endUs()) > firstSample;
+        if (!heard && it->second->path() == clip.mediaPath) {
+            m_spare.emplace(clip.mediaPath, std::move(it->second));
+            it = m_decoders.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (const auto spare = m_spare.find(clip.mediaPath); spare != m_spare.end()) {
+        AudioDecoder* decoder = spare->second.get();
+        m_decoders.emplace(clip.id, std::move(spare->second));
+        m_spare.erase(spare);
+        return decoder;
+    }
     auto decoder = std::make_unique<AudioDecoder>();
+    ++m_opened;
     if (!decoder->open(clip.mediaPath).isEmpty()) {
         m_failed.insert(clip.id);
         return nullptr;

@@ -74,7 +74,10 @@ public:
     void selectAdjacentClip(bool next);
 
     // Playhead.
+    // Moves the playhead there; the playhead selection collapses onto it (a click or a seek).
     void setPlayhead(std::int64_t positionUs);
+    // Moves the playhead and keeps the playhead selection (playback runs through it).
+    void movePlayhead(std::int64_t positionUs);
     void setRangeIn(std::int64_t positionUs);
     void setRangeOut(std::int64_t positionUs);
     void stepFrames(int frames);

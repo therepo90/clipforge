@@ -124,6 +124,13 @@ void draw(QPainter& p, IconKind kind, const QColor& color) {
     case IconKind::ZoomOut:
         magnifier(p, false, true);
         break;
+    case IconKind::FullScreen:
+        // Four corners pointing outwards.
+        p.drawPolyline(QPolygonF{QPointF(4, 9), QPointF(4, 4), QPointF(9, 4)});
+        p.drawPolyline(QPolygonF{QPointF(15, 4), QPointF(20, 4), QPointF(20, 9)});
+        p.drawPolyline(QPolygonF{QPointF(20, 15), QPointF(20, 20), QPointF(15, 20)});
+        p.drawPolyline(QPolygonF{QPointF(9, 20), QPointF(4, 20), QPointF(4, 15)});
+        break;
     case IconKind::Audio:
     case IconKind::Speaker:
         p.drawPolygon(QPolygonF{QPointF(3, 9), QPointF(7, 9), QPointF(12, 5), QPointF(12, 19), QPointF(7, 15), QPointF(3, 15)});

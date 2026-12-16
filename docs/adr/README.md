@@ -19,3 +19,4 @@ rewritten; they are marked `Superseded by NNNN` or `Amended by NNNN`.
 | [0012](0012-timeline-callouts-presets-and-library-art.md) | Timeline navigation, Camtasia-style callouts, YouTube presets and generated Library art | Accepted |
 | [0013](0013-audio-tab-and-audio-editing.md) | The Audio tab, audio points and audio enhancements; Clip Bin drops, Library sections | Accepted |
 | [0014](0014-parallel-rendering-and-editing-dimensions.md) | Parallel rendering and editing dimensions | Accepted |
+| [0015](0015-stability-diagnostics-and-editing-comfort.md) | Audio off the UI thread, logs and crash/hang dumps; play selection, autosave, full screen preview | Accepted |

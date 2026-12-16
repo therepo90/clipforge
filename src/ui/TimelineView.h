@@ -38,6 +38,10 @@ public:
     // Snapping while dragging (Ctrl inverts it for one drag): to the edges of other clips and to the playhead.
     void setSnapping(bool enabled, bool toClipEdges, bool toPlayhead);
     double pixelsPerSecond() const { return m_pixelsPerSecond; }
+    // A track's height: the tracks fill the panel's height (up to 320 px each) and grow as the timeline is zoomed in.
+    int trackHeight() const;
+    // The height from the zoom alone (base 96 px, up to 200 px zoomed in).
+    int zoomTrackHeight() const;
     void setScrollX(int scrollX);
     int scrollX() const { return m_scrollX; }
     // Vertical scrolling of the tracks under the ruler, which stays in place: 0 shows the bottom track (Track 1),
@@ -155,9 +159,10 @@ private:
     int requiredHeight() const;
     qreal xFor(std::int64_t positionUs) const;
     std::int64_t positionFor(qreal x) const;
-    // Snaps to clip edges (and, with toPlayhead, the playhead and its handles) unless Ctrl is held.
+    // Snaps to clip edges (and, with toPlayhead, the playhead and its handles; with toRangeEnds, only the handles)
+    // unless Ctrl inverts the setting.
     std::int64_t snapped(std::int64_t positionUs, const QSet<ClipId>& ignore, Qt::KeyboardModifiers modifiers,
-                         bool toPlayhead = true) const;
+                         bool toPlayhead = true, bool toRangeEnds = false) const;
 
     TimelineEditor& m_editor;
     const WaveformCache* m_waveforms = nullptr;

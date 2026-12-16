@@ -107,6 +107,42 @@ private slots:
         QCOMPARE(rmsAt(mixer, kSecond), 0.0);
     }
 
+    void opensAFileOnceForAllCutsOfIt() {
+        // A recording cut in two, back to back: the second part continues on the first part's decoder (opening a
+        // file where a cut starts left a gap in the sound).
+        Timeline timeline;
+        Clip first = toneClip(0);
+        first.durationUs = kSecond;
+        Clip second = toneClip(kSecond);
+        second.sourceInUs = kSecond;
+        second.durationUs = kSecond;
+        timeline.insertClip(0, first);
+        timeline.insertClip(0, second);
+        AudioMixer mixer;
+        mixer.setTimeline(timeline);
+        QCOMPARE(mixer.openedFiles(), 1);
+
+        for (std::int64_t at = 0; at < 2 * kSecond; at += kSecond / 100) {
+            rmsAt(mixer, at);
+        }
+
+        QCOMPARE(mixer.openedFiles(), 1);
+        QVERIFY(rmsAt(mixer, 3 * kSecond / 2) > 0.05);
+    }
+
+    void givesClipsHeardTogetherTheirOwnDecoders() {
+        Timeline timeline;
+        timeline.insertClip(0, toneClip(0));
+        timeline.addTrack();
+        timeline.insertClip(1, toneClip(0));
+        AudioMixer mixer;
+        mixer.setTimeline(timeline);
+
+        rmsAt(mixer, kSecond);
+
+        QCOMPARE(mixer.openedFiles(), 2);
+    }
+
     void ignoresClipsWithoutAudio() {
         Timeline timeline;
         Clip silent = toneClip(0);

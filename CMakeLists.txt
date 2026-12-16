@@ -17,17 +17,22 @@ enable_testing()
 
 if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8)
+    # Release keeps symbols (.pdb next to the exe) so crash and hang dumps in ~/Clipforge/logs/dumps show stacks.
+    add_compile_options($<$<CONFIG:Release>:/Zi>)
+    add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
 # Core: project model and media access. No widgets, so tests run without a display.
 add_library(clipforge_core STATIC
+    src/core/AppLog.cpp
     src/core/AudioEnvelope.cpp
     src/core/Callouts.cpp
     src/core/Compositor.cpp
     src/core/EditingDimensions.cpp
     src/core/EditHistory.cpp
+    src/core/HangDetector.cpp
     src/core/Playback.cpp
     src/core/ProjectFile.cpp
     src/core/Snapping.cpp
@@ -39,6 +44,7 @@ add_library(clipforge_core STATIC
     src/media/AudioMixer.cpp
     src/media/AudioOutput.cpp
     src/media/Exporter.cpp
+    src/media/FfmpegLog.cpp
     src/media/FrameDecoder.cpp
     src/media/FrameRenderer.cpp
     src/media/MediaProbe.cpp
@@ -85,7 +91,7 @@ target_link_libraries(clipforge_ui PUBLIC clipforge_core clipforge_automation Qt
 
 # The .exe's icon in Explorer comes from assets/clipforge.ico, written by clipforge-icon-export from the icon
 # drawn in code (Icons::appIcon).
-set(CLIPFORGE_APP_SOURCES src/app/main.cpp)
+set(CLIPFORGE_APP_SOURCES src/app/main.cpp src/app/CrashGuard.cpp)
 if(WIN32)
     list(APPEND CLIPFORGE_APP_SOURCES src/app/clipforge.rc)
 endif()
@@ -94,6 +100,10 @@ qt_add_executable(clipforge WIN32 MACOSX_BUNDLE ${CLIPFORGE_APP_SOURCES})
 qt_add_executable(clipforge-icon-export src/app/IconExport.main.cpp)
 target_link_libraries(clipforge-icon-export PRIVATE clipforge_ui)
 target_link_libraries(clipforge PRIVATE clipforge_ui FFmpeg::avutil)
+if(WIN32)
+    # CrashGuard: minidumps and process status.
+    target_link_libraries(clipforge PRIVATE dbghelp psapi)
+endif()
 target_compile_definitions(clipforge PRIVATE CLIPFORGE_VERSION="${PROJECT_VERSION}")
 
 # The MCP server agents start over stdio; next to clipforge.exe, whose deployed Qt DLLs it uses.
@@ -145,6 +155,8 @@ clipforge_add_ui_test(ExporterTest src/media/Exporter.test.cpp)
 clipforge_add_ui_test(CompositorTest src/core/Compositor.test.cpp)
 clipforge_add_test(CalloutsTest src/core/Callouts.test.cpp)
 clipforge_add_test(AudioEnvelopeTest src/core/AudioEnvelope.test.cpp)
+clipforge_add_test(AppLogTest src/core/AppLog.test.cpp)
+clipforge_add_test(HangDetectorTest src/core/HangDetector.test.cpp)
 clipforge_add_test(EditingDimensionsTest src/core/EditingDimensions.test.cpp)
 clipforge_add_test(ProducePresetsTest src/media/ProducePresets.test.cpp)
 clipforge_add_test(McpServerTest src/automation/McpServer.test.cpp)

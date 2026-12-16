@@ -20,6 +20,8 @@ public:
 
     // The canvas scaled down so its shorter side is at most maxShorterSide, with even dimensions.
     static QSize outputSize(QSize canvas, int maxShorterSide);
+    // The video bit rate used when the settings name none: 0.12 bits per pixel per frame (~7.5 Mbit/s at 1080p30).
+    static std::int64_t automaticVideoBitRate(QSize size, int framesPerSecond);
 };
 
 } // namespace clipforge

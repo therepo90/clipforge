@@ -10,6 +10,8 @@
 #include "ui/ClipBinPanel.h"
 #include "ui/FrameView.h"
 #include "ui/LibraryPanel.h"
+#include "ui/PreviewPanel.h"
+#include "ui/ProduceDialog.h"
 #include "ui/TimelinePanel.h"
 #include "ui/TimelineView.h"
 
@@ -136,7 +138,11 @@ public:
 
     // Preferences and recent projects go to a throwaway file, never to the user's settings.
     QTemporaryDir settingsDir;
-    MainWindow window{MainWindowOptions{.audioOutput = false, .settingsFile = settingsDir.filePath(QStringLiteral("settings.ini"))}};
+    // No autosave timer: tests that autosave call autosave() with a throwaway folder.
+    MainWindow window{MainWindowOptions{.audioOutput = false,
+                                        .settingsFile = settingsDir.filePath(QStringLiteral("settings.ini")),
+                                        .autosaveIntervalMs = 0,
+                                        .autosaveFolder = settingsDir.filePath(QStringLiteral("Autosave"))}};
     TimelineView* view = nullptr;
     FrameView* canvas = nullptr;
 };
@@ -228,7 +234,8 @@ private slots:
         QTest::mouseDClick(editor.view, Qt::LeftButton, Qt::NoModifier, onLine);
 
         const QPoint point = editor.view->audioPointPosition(id, 0);
-        editor.drag(point, point + QPoint(0, 12));
+        // A fifth of the track: the volume scale grows with the track's height.
+        editor.drag(point, point + QPoint(0, editor.view->trackHeight() / 5));
 
         const QVector<AudioPoint>& points = editor.timeline().clip(id)->audio.points;
         QCOMPARE(points.size(), 1);
@@ -580,7 +587,8 @@ private slots:
         // The fixtures folder stands in for the Library: one video, one still, one file that is not media.
         MainWindow window{MainWindowOptions{.audioOutput = false,
                                             .settingsFile = settings.filePath(QStringLiteral("settings.ini")),
-                                            .libraryFolder = QStringLiteral(CLIPFORGE_FIXTURES_DIR)}};
+                                            .libraryFolder = QStringLiteral(CLIPFORGE_FIXTURES_DIR),
+                                            .autosaveIntervalMs = 0}};
         auto* library = window.findChild<LibraryPanel*>();
         QCOMPARE(library->paths().size(), 2);
         // Sorted into sections by type.
@@ -616,6 +624,163 @@ private slots:
         editor.key(Qt::Key_Right, Qt::ControlModifier);
 
         QCOMPARE(editor.window.editor().playheadUs(), 33'334);
+    }
+
+    void scrollsTheTimelineWhenTheRightArrowLeavesTheView() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.key(Qt::Key_F11, Qt::ControlModifier); // zoom to max: 10 px per frame
+        const int visibleFrames = editor.view->visibleContentWidth() / 10;
+
+        for (int frame = 0; frame < visibleFrames + 5; ++frame) {
+            editor.key(Qt::Key_Right);
+        }
+
+        QVERIFY(editor.view->scrollX() > 0);
+        const int x = editor.view->trackPoint(editor.window.editor().playheadUs(), 0).x();
+        QVERIFY2(x > 130 && x < editor.view->width(), qPrintable(QString::number(x)));
+    }
+
+    void playsOnlyThePlayheadSelection() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        // Red handle 10 frames right of the playhead (Shift+Right), then play.
+        for (int frame = 0; frame < 10; ++frame) {
+            editor.key(Qt::Key_Right, Qt::ShiftModifier);
+        }
+        const TimeRange range = editor.window.editor().range();
+        QVERIFY(!range.isEmpty());
+
+        // The playhead sits on the red handle: Space plays from the green one.
+        QCOMPARE(editor.window.editor().playheadUs(), range.endUs);
+
+        editor.key(Qt::Key_Space);
+
+        QVERIFY(editor.window.isPlaying());
+        QVERIFY(editor.window.editor().playheadUs() < range.endUs);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.window.isPlaying(), 3000);
+        QCOMPARE(editor.window.editor().playheadUs(), range.endUs);
+        // The selection is still there, so Space plays it again.
+        QCOMPARE(editor.window.editor().range().startUs, range.startUs);
+        QCOMPARE(editor.window.editor().range().endUs, range.endUs);
+        editor.key(Qt::Key_Space);
+        QVERIFY(editor.window.isPlaying());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.window.isPlaying(), 3000);
+        QCOMPARE(editor.window.editor().range().endUs, range.endUs);
+    }
+
+    void producesWithTheChosenQuality() {
+        ProduceDialog dialog(QStringLiteral("test"), QSize(1280, 720));
+        auto* video = dialog.findChild<QComboBox*>(QStringLiteral("videoQuality"));
+        auto* rate = dialog.findChild<QComboBox*>(QStringLiteral("frameRate"));
+        auto* audio = dialog.findChild<QComboBox*>(QStringLiteral("audioQuality"));
+        QVERIFY(video->itemText(0).contains(QStringLiteral("Automatic")));
+        video->setCurrentIndex(video->findData(qlonglong{20'000'000}));
+        rate->setCurrentIndex(rate->findData(60));
+        audio->setCurrentIndex(audio->findData(320'000));
+
+        ExportSettings settings;
+        dialog.applyQuality(settings);
+
+        QCOMPARE(settings.videoBitRate, 20'000'000);
+        QCOMPARE(settings.framesPerSecond, 60);
+        QCOMPARE(settings.audioBitRate, 320'000);
+    }
+
+    void namesTheAutomaticVideoRateOfThePreset() {
+        ProduceDialog dialog(QStringLiteral("test"), QSize(1920, 1080));
+        auto* video = dialog.findChild<QComboBox*>(QStringLiteral("videoQuality"));
+        // The first preset is the editing dimensions: 0.12 bits per pixel per frame at 30 fps.
+        QVERIFY2(video->itemText(0).contains(QStringLiteral("7.5 Mbit/s")), qPrintable(video->itemText(0)));
+        ExportSettings settings;
+        settings.videoBitRate = 0;
+
+        dialog.applyQuality(settings);
+
+        QCOMPARE(settings.videoBitRate, 0);
+    }
+
+    void makesTracksFillATallTimeline() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.view->resize(editor.view->width(), 300);
+        const int before = editor.view->trackHeight();
+
+        editor.view->resize(editor.view->width(), 600);
+
+        QVERIFY2(editor.view->trackHeight() > before, qPrintable(QString::number(editor.view->trackHeight())));
+        QCOMPARE(editor.view->maxScrollY(), 0);
+    }
+
+    void snapsThePlayheadToAClipEdgeWhileDraggingIt() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        // Two pixels past the clip's end (2 s), within the snapping distance.
+        const QPoint end = editor.view->rulerPoint(2 * kSecond);
+
+        editor.drag(editor.view->rulerPoint(kSecond / 2), end + QPoint(2, 0));
+
+        QCOMPARE(editor.window.editor().playheadUs(), 2 * kSecond);
+    }
+
+    void makesTracksTallerWhenZoomingIn() {
+        Editor editor;
+        const int before = editor.view->zoomTrackHeight();
+
+        for (int step = 0; step < 6; ++step) {
+            editor.key(Qt::Key_Plus, Qt::ControlModifier);
+        }
+
+        QVERIFY2(editor.view->zoomTrackHeight() > before, qPrintable(QString::number(editor.view->zoomTrackHeight())));
+    }
+
+    void autosavesAnUntitledProjectToItsOwnFile() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+
+        const QString path = editor.window.autosave();
+
+        QCOMPARE(path, editor.window.autosavePath());
+        QVERIFY(QFileInfo::exists(path));
+        QVERIFY(editor.window.projectPath().isEmpty());
+        QVERIFY(editor.window.recentProjects().contains(path));
+        // Nothing new since: nothing written.
+        QVERIFY(editor.window.autosave().isEmpty());
+    }
+
+    void autosavesAProjectIntoItsFile() {
+        Editor editor;
+        const QString project = editor.settingsDir.filePath(QStringLiteral("work.cfproj"));
+        QVERIFY(editor.window.saveProject(project).isEmpty());
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        QVERIFY(editor.window.hasUnsavedChanges());
+
+        QCOMPARE(editor.window.autosave(), project);
+
+        QVERIFY(!editor.window.hasUnsavedChanges());
+    }
+
+    void showsThePreviewFullScreenWithAltEnterAndLeavesWithEsc() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+
+        editor.key(Qt::Key_Return, Qt::AltModifier);
+
+        QVERIFY(editor.window.isPreviewFullScreen());
+        auto* preview = editor.window.findChild<PreviewPanel*>();
+        QWidget* screen = preview->fullScreenWindow();
+        QVERIFY(screen->isVisible());
+        QCOMPARE(editor.canvas->window(), screen);
+        // The window's keys work there too: Space plays.
+        QTest::keyClick(screen, Qt::Key_Space);
+        QVERIFY(editor.window.isPlaying());
+        QTest::keyClick(screen, Qt::Key_Space);
+
+        QTest::keyClick(screen, Qt::Key_Escape);
+
+        QVERIFY(!editor.window.isPreviewFullScreen());
+        QCOMPARE(editor.canvas->window(), &editor.window);
+        QVERIFY(!screen->isVisible());
     }
 
     void movesThePlayheadByClickingEmptyTrackSpace() {
@@ -886,7 +1051,8 @@ private slots:
         const QString pipe = QStringLiteral("clipforge-test-%1").arg(QUuid::createUuid().toString(QUuid::Id128));
         MainWindow window{MainWindowOptions{.audioOutput = false,
                                             .settingsFile = settings.filePath(QStringLiteral("settings.ini")),
-                                            .automationPipe = pipe}};
+                                            .automationPipe = pipe,
+                                            .autosaveIntervalMs = 0}};
         const int tracks = window.editor().timeline().trackCount();
 
         // The bridge blocks, so it runs on a worker while the window's event loop serves the pipe.

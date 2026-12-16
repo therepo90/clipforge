@@ -1,6 +1,6 @@
 # 0014. Parallel rendering and editing dimensions
 
-- Status: Accepted
+- Status: Accepted (Amended by 0015)
 - Date: 2026-10-30
 
 ## Context

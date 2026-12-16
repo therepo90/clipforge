@@ -21,6 +21,8 @@
 #include <memory>
 #include <optional>
 
+class QTimer;
+
 namespace clipforge {
 
 class AutomationController;
@@ -43,6 +45,10 @@ struct MainWindowOptions {
     QString libraryFolder;
     // The local pipe agents drive the app through (clipforge-mcp); empty = no automation (tests).
     QString automationPipe;
+    // Unsaved work is saved this often (0 = never): into the project file, or for an untitled project into
+    // autosaveFolder (default ~/Clipforge/Autosave).
+    int autosaveIntervalMs = 60'000;
+    QString autosaveFolder;
 };
 
 class MainWindow final : public QMainWindow {
@@ -78,6 +84,11 @@ public:
     const TimelineEditor& editor() const { return m_editor; }
     bool isPlaying() const { return m_playback.isPlaying(); }
     std::int64_t shownPositionUs() const;
+    // Where an untitled project is autosaved.
+    QString autosavePath() const;
+    // Saves unsaved work now (the autosave timer calls this); returns the file written, empty when nothing was.
+    QString autosave();
+    bool isPreviewFullScreen() const;
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -148,11 +159,16 @@ private:
     void showProductionComplete(const QString& path, const QString& details);
     void showInFileManager(const QString& path);
     void playPause();
-    void playFrom(std::int64_t positionUs);
+    // Plays to endUs, or to the end of what is shown.
+    void playFrom(std::int64_t positionUs, std::optional<std::int64_t> endUs = std::nullopt);
+    // After a key moved the playhead: the timeline scrolls so it stays in view.
+    void followPlayhead();
     void stopAndReturn();
     void leaveMediaPreview();
     const Timeline& shownTimeline() const;
     void setShownPosition(std::int64_t positionUs);
+    // Where playback is: moves the playhead and keeps the playhead selection.
+    void showPlaybackPosition(std::int64_t positionUs);
     void onEditorChanged();
     void updatePreview();
     void updateTitle();
@@ -183,6 +199,9 @@ private:
     quint64 m_savedRevision = 0;
     quint64 m_binRevision = 0;
     quint64 m_savedBinRevision = 0;
+    QTimer* m_autosaveTimer = nullptr;
+    quint64 m_autosavedRevision = 0;
+    quint64 m_autosavedBinRevision = 0;
 
     QThread m_renderThread;
     FrameRenderer* m_renderer = nullptr;

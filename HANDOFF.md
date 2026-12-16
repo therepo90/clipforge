@@ -1,6 +1,6 @@
 # HANDOFF – Clipforge project state
 
-Updated 2026-10-30. **Start at the end of section 7: the render speed + editing dimensions round is done, waiting for "zrób commit".** A new agent should read this file, then [AGENTS.md](AGENTS.md) (how to build/test, conventions,
+Updated 2026-12-16. **Start at section 8: the stability + editing comfort round (ADR 0015) is done and uncommitted, waiting for "zrób commit".** A new agent should read this file, then [AGENTS.md](AGENTS.md) (how to build/test, conventions,
 gotchas), then the ADRs in [docs/adr](docs/adr/README.md).
 
 ## 1. What the project is
@@ -214,3 +214,31 @@ Clip Bin tiles onto a header (synthesized drops only).
 
 Known small issues: the timeline does not zoom to fit when the project grows; durations under a second show as
 00:00:00 in tiles.
+## 8. Current round (2026-12-15/16, UNCOMMITTED on top of 1cae6d0) – ADR 0015
+
+The owner's list (Polish, in short): snapping when moving on the timeline; the computer froze while editing; the
+right arrow must move the timeline while viewing; autosave every minute; tracks (audio) bigger when zooming; with a
+green/red selection play only the selection; audio taller; crashes ("unacceptable – find out why"; during editing,
+playback and Alt+Tab, and during long preview playback); a full screen preview; better error logging; a dull odd
+sound at the start of every cut.
+
+**Findings (Windows records of 2026-12-15):** 23:35 AppHang waiting on `svchost.exe:AudioClientRpc` (UI thread
+blocked on the Windows audio service); 23:18 a hard reset with no bugcheck and nothing else logged (not tied to
+Clipforge by any record); 23:50 RADAR "pre-leak" during a 1440p Produce (3.5 GB in flight, back to 437 MB after – not
+a leak). The cut sound: the mixer opened the file for every new clip (≈ 46 ms, measured on the owner's 20-min
+1440p60 recording) inside the 100 ms sound buffer; the decoder itself gives the same samples after a seek as
+continuous decoding (measured). Side note for the owner, not acted on: the System log shows an nssm service named
+"compiler" pointing at `C:\WINDOWS\SysWOW64\WMIScriptingAPI\WMIProviderHost.exe` (missing file) – worth a look.
+
+**Done (Debug ctest 25/25, 8 new window scenarios; Release built; app started once and the log checked; the hang
+watchdog checked with a scratch program that blocks its UI thread 7 s → HANG line + 176 KB dump + "HANG over"):**
+everything in ADR 0015's Decision.
+
+**Not verified by hand:** real playback sound after the change (no listening; tests run without audio); the full
+screen window on a real monitor (offscreen test only); how 96–200 px tracks look; Produce speed with the 512 MB
+batch cap (smaller batches at 1440p+ may be a bit slower).
+**Follow-up (2026-12-16, after the owner tried it):** playing the selection did not work in the real app – the log
+showed playback started at the playhead and the range was gone after stopping: `setPlayhead` collapses the selection
+and playback called it every frame. Now `movePlayhead` (keeps it); window test plays a selection twice. Also: tracks
+fill a taller timeline panel (up to 320 px each); Produce shows video quality / frame rate / audio quality. Debug ctest
+25/25, Release built. Not seen by eye: the new Produce rows, filled tracks.

@@ -203,7 +203,7 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     });
     connect(m_preview->canvas(), &FrameView::calloutChanged, &m_editor, &TimelineEditor::setCalloutStyle);
     connect(&m_playback, &Playback::positionChanged, this, [this](std::int64_t positionUs) {
-        setShownPosition(positionUs);
+        showPlaybackPosition(positionUs);
         if (!m_source) {
             m_timelinePanel->ensureVisible(positionUs);
         }
@@ -212,13 +212,27 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
         m_actions.playPause->setIcon(Icons::icon(playing ? IconKind::Pause : IconKind::Play));
         if (!playing) {
             m_audio.stop();
+            qInfo("playback stopped at %lld us", static_cast<long long>(shownPositionUs()));
         }
     });
+    connect(&m_audio, &AudioOutput::failed, this, [this](const QString& reason) {
+        statusBar()->showMessage(tr("Playing without sound: %1").arg(reason), kStatusMessageMs);
+    });
+    connect(m_preview, &PreviewPanel::fullScreenChanged, this, [](bool on) { qInfo("preview full screen: %s", on ? "on" : "off"); });
 
     onEditorChanged();
     m_savedRevision = m_editor.revision();
     m_savedBinRevision = m_binRevision;
+    m_autosavedRevision = m_savedRevision;
+    m_autosavedBinRevision = m_savedBinRevision;
     updateTitle();
+
+    if (m_options.autosaveIntervalMs > 0) {
+        m_autosaveTimer = new QTimer(this);
+        m_autosaveTimer->setInterval(m_options.autosaveIntervalMs);
+        connect(m_autosaveTimer, &QTimer::timeout, this, [this] { autosave(); });
+        m_autosaveTimer->start();
+    }
 
     m_automation = std::make_unique<AutomationController>(*this);
     if (!m_options.automationPipe.isEmpty()) {
@@ -391,22 +405,34 @@ void MainWindow::createMenus() {
     m_actions.previousClip = makeAction(playGroup, tr("Previous clip"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left)}, [this] {
         m_playback.stop();
         m_editor.jumpToAdjacentClip(false, false);
+        followPlayhead();
     }, IconKind::PreviousClip);
     m_actions.nextClip = makeAction(playGroup, tr("Next clip"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right)}, [this] {
         m_playback.stop();
         m_editor.jumpToAdjacentClip(true, false);
+        followPlayhead();
     }, IconKind::NextClip);
     m_actions.stepBackward = makeAction(playGroup, tr("Step backward"), {QKeySequence(Qt::CTRL | Qt::Key_Left)}, [this] {
         m_playback.stop();
         m_editor.stepFrames(-1);
+        followPlayhead();
     }, IconKind::StepBackward);
     m_actions.stepForward = makeAction(playGroup, tr("Step forward"), {QKeySequence(Qt::CTRL | Qt::Key_Right)}, [this] {
         m_playback.stop();
         m_editor.stepFrames(1);
+        followPlayhead();
     }, IconKind::StepForward);
     play->addActions({m_actions.previousClip, m_actions.nextClip, m_actions.stepBackward, m_actions.stepForward});
     m_preview->setTransportActions(m_actions.previousClip, m_actions.stepBackward, m_actions.playPause,
                                    m_actions.stepForward, m_actions.nextClip);
+
+    // Full screen preview (Alt+Enter, Esc leaves). The window's keys keep working there: the full screen window
+    // gets every action of this one.
+    QAction* fullScreen = makeAction(viewGroup, tr("Full screen preview"), {QKeySequence(Qt::ALT | Qt::Key_Return), QKeySequence(Qt::ALT | Qt::Key_Enter)},
+                                     [this] { m_preview->setFullScreen(!m_preview->isFullScreen()); }, IconKind::FullScreen);
+    view->addSeparator();
+    view->addAction(fullScreen);
+    m_preview->setFullScreenAction(fullScreen);
 
     QMenu* tools = menuBar()->addMenu(tr("&Tools"));
     tools->addAction(makeDisabledAction(tr("Record the screen"), QKeySequence(Qt::CTRL | Qt::Key_R), IconKind::Record));
@@ -451,6 +477,7 @@ void MainWindow::createHiddenShortcuts() {
     const auto step = [this](int frames) {
         m_playback.stop();
         m_editor.stepFrames(frames);
+        followPlayhead();
     };
     makeAction(group, tr("Step backward / rewind (hold)"), {QKeySequence(Qt::Key_Left)}, [step] { step(-1); });
     makeAction(group, tr("Step forward / fast forward (hold)"), {QKeySequence(Qt::Key_Right)}, [step] { step(1); });
@@ -587,8 +614,10 @@ QString MainWindow::openProject(const QString& path) {
     QString error;
     const std::optional<ProjectData> project = ProjectFile::load(path, error);
     if (!project) {
+        qWarning("open project %s failed: %s", qPrintable(path), qPrintable(error));
         return error;
     }
+    qInfo("open project %s", qPrintable(path));
     m_playback.stop();
     m_source.reset();
     m_clipBin->clear();
@@ -619,8 +648,10 @@ QString MainWindow::openProject(const QString& path) {
 QString MainWindow::saveProject(const QString& path) {
     const QString error = ProjectFile::save(path, ProjectData{m_editor.timeline(), m_clipBin->paths(), m_clipBin->groups()});
     if (!error.isEmpty()) {
+        qWarning("save project %s failed: %s", qPrintable(path), qPrintable(error));
         return error;
     }
+    qInfo("saved project %s", qPrintable(path));
     m_projectPath = path;
     m_savedRevision = m_editor.revision();
     m_savedBinRevision = m_binRevision;
@@ -754,6 +785,7 @@ void MainWindow::importFiles(const QStringList& paths) {
         statusBar()->showMessage(tr("Imported %n file(s) into the Clip Bin", nullptr, imported), kStatusMessageMs);
     }
     if (!errors.isEmpty()) {
+        qWarning("import: %s", qPrintable(errors.join(QStringLiteral("; "))));
         QMessageBox::warning(this, tr("Import media"), errors.join(QLatin1Char('\n')));
     }
 }
@@ -817,6 +849,15 @@ void MainWindow::setShownPosition(std::int64_t positionUs) {
     }
 }
 
+void MainWindow::showPlaybackPosition(std::int64_t positionUs) {
+    // Playing never touches the playhead selection: a selection plays again and again.
+    if (m_source) {
+        setShownPosition(positionUs);
+    } else {
+        m_editor.movePlayhead(std::clamp<std::int64_t>(positionUs, 0, m_editor.timeline().durationUs()));
+    }
+}
+
 // Produce -------------------------------------------------------------------------------------------------------
 
 void MainWindow::produce() {
@@ -830,7 +871,10 @@ void MainWindow::produce() {
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    const ExportSettings settings = productionSettings(dialog.outputPath(), dialog.preset(), dialog.customSize());
+    ExportSettings settings = productionSettings(dialog.outputPath(), dialog.preset(), dialog.customSize());
+    dialog.applyQuality(settings);
+    qInfo("produce: %dx%d at %d fps, video %lld bit/s (0 = automatic), audio %d bit/s", settings.size.width(), settings.size.height(),
+          settings.framesPerSecond, static_cast<long long>(settings.videoBitRate), settings.audioBitRate);
     const ExportResult result = runProduction(settings, true);
     if (result.cancelled) {
         statusBar()->showMessage(tr("Production cancelled"), kStatusMessageMs);
@@ -933,6 +977,7 @@ ExportResult MainWindow::runExport(const QString& title, const QString& path, bo
     } else {
         statusBar()->showMessage(tr("Rendering %1...").arg(QDir::toNativeSeparators(path)));
     }
+    qInfo("%s: rendering %s", qPrintable(title), qPrintable(path));
     std::atomic<int> done{0};
     std::atomic<bool> cancelled{false};
     const Timeline snapshot = m_editor.timeline();
@@ -957,6 +1002,11 @@ ExportResult MainWindow::runExport(const QString& title, const QString& path, bo
         progress->close();
     }
     const ExportResult result = watcher.result();
+    if (result.ok()) {
+        qInfo("%s: wrote %s in %.1f s", qPrintable(title), qPrintable(path), result.stats.totalMs / 1000.0);
+    } else {
+        qWarning("%s: %s: %s", qPrintable(title), qPrintable(path), result.cancelled ? "cancelled" : qPrintable(result.error));
+    }
     if (!showProgress) {
         statusBar()->showMessage(result.ok() ? tr("Produced %1").arg(QDir::toNativeSeparators(path)) : result.error,
                                  kStatusMessageMs);
@@ -1010,33 +1060,87 @@ void MainWindow::playPause() {
         m_playback.stop();
         return;
     }
+    // With a playhead selection (green and red handles) only the selection plays, as in the reference editor.
+    const TimeRange range = m_source ? TimeRange{} : m_editor.range();
+    if (!range.isEmpty()) {
+        const std::int64_t at = shownPositionUs();
+        playFrom(at >= range.startUs && at < range.endUs ? at : range.startUs, range.endUs);
+        return;
+    }
     const std::int64_t end = shownTimeline().durationUs();
     playFrom(shownPositionUs() >= end ? 0 : shownPositionUs());
 }
 
-void MainWindow::playFrom(std::int64_t positionUs) {
+void MainWindow::playFrom(std::int64_t positionUs, std::optional<std::int64_t> endUs) {
     const Timeline& timeline = shownTimeline();
-    const std::int64_t end = timeline.durationUs();
-    if (end <= 0) {
+    const std::int64_t end = std::min(endUs.value_or(timeline.durationUs()), timeline.durationUs());
+    if (end <= 0 || positionUs >= end) {
         return;
     }
-    setShownPosition(positionUs);
-    // The sound card sets the pace when there is one, so the picture stays with the sound.
-    if (m_options.audioOutput && m_audio.start(timeline, positionUs)) {
+    showPlaybackPosition(positionUs);
+    qInfo("playback from %lld to %lld us%s", static_cast<long long>(positionUs), static_cast<long long>(end),
+          m_source ? " (Clip Bin preview)" : "");
+    // The sound card sets the pace when there is one, so the picture stays with the sound. The device runs on
+    // its own thread; if it fails, the clock carries on by the wall clock.
+    if (m_options.audioOutput) {
+        m_audio.start(timeline, positionUs);
         m_playback.play(positionUs, end, [this] { return m_audio.playedUs(); });
     } else {
-        if (m_options.audioOutput) {
-            statusBar()->showMessage(tr("No audio output device: playing without sound"), kStatusMessageMs);
-        }
         m_playback.play(positionUs, end);
     }
 }
+
+void MainWindow::followPlayhead() {
+    if (!m_source) {
+        m_timelinePanel->ensureVisible(m_editor.playheadUs());
+    }
+}
+
+QString MainWindow::autosavePath() const {
+    const QString folder = m_options.autosaveFolder.isEmpty() ? QDir(Workspace::folder()).filePath(QStringLiteral("Autosave"))
+                                                              : m_options.autosaveFolder;
+    return QDir(folder).filePath(tr("Untitled (autosave).%1").arg(QLatin1String(ProjectFile::kExtension)));
+}
+
+QString MainWindow::autosave() {
+    if (!hasUnsavedChanges() || (m_editor.revision() == m_autosavedRevision && m_binRevision == m_autosavedBinRevision)) {
+        return {};
+    }
+    m_autosavedRevision = m_editor.revision();
+    m_autosavedBinRevision = m_binRevision;
+    if (!m_projectPath.isEmpty()) {
+        const QString error = saveProject(m_projectPath);
+        if (!error.isEmpty()) {
+            qWarning("autosave failed: %s", qPrintable(error));
+            statusBar()->showMessage(tr("Autosave failed: %1").arg(error), kStatusMessageMs);
+            return {};
+        }
+        qInfo("autosaved %s", qPrintable(m_projectPath));
+        statusBar()->showMessage(tr("Autosaved %1").arg(QDir::toNativeSeparators(m_projectPath)), kStatusMessageMs);
+        return m_projectPath;
+    }
+    // An untitled project goes to a file of its own; the project stays untitled (Save still asks where).
+    const QString path = autosavePath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    const QString error = ProjectFile::save(path, ProjectData{m_editor.timeline(), m_clipBin->paths(), m_clipBin->groups()});
+    if (!error.isEmpty()) {
+        qWarning("autosave failed: %s", qPrintable(error));
+        statusBar()->showMessage(tr("Autosave failed: %1").arg(error), kStatusMessageMs);
+        return {};
+    }
+    rememberRecent(path);
+    qInfo("autosaved the untitled project to %s", qPrintable(path));
+    statusBar()->showMessage(tr("Autosaved to %1 (File › Recent projects)").arg(QDir::toNativeSeparators(path)), kStatusMessageMs);
+    return path;
+}
+
+bool MainWindow::isPreviewFullScreen() const { return m_preview->isFullScreen(); }
 
 void MainWindow::stopAndReturn() {
     const bool wasPlaying = m_playback.isPlaying();
     m_playback.stop();
     if (wasPlaying) {
-        setShownPosition(m_playback.startedAtUs());
+        showPlaybackPosition(m_playback.startedAtUs());
     }
 }
 
@@ -1124,6 +1228,7 @@ void MainWindow::showFrameError(quint64 requestId, const QString& error) {
     }
     m_shownRequestId = requestId;
     m_preview->canvas()->clear();
+    qWarning("preview frame: %s", qPrintable(error));
     statusBar()->showMessage(error, kStatusMessageMs);
 }
 

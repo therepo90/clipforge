@@ -81,6 +81,8 @@ struct ExportSettings {
     QSize canvasSize;
     // Video bits per second; 0 = chosen from the frame size.
     std::int64_t videoBitRate = 0;
+    // AAC bits per second (48 kHz stereo).
+    int audioBitRate = 160'000;
 };
 
 // The Produce presets: the editing dimensions as they are, fixed frames for YouTube, MP4 at the canvas's own shape

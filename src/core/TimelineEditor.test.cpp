@@ -109,6 +109,29 @@ private slots:
         QCOMPARE(AudioEnvelope::volumeAt(points, 2 * kSecond), 1.0);
     }
 
+    void keepsThePlayheadSelectionWhenPlaybackMovesThePlayhead() {
+        TimelineEditor editor;
+        editor.addMedia(video(4 * kSecond), 0, 0);
+        editor.setRangeOut(3 * kSecond);
+        editor.setRangeIn(kSecond);
+
+        editor.movePlayhead(2 * kSecond);
+
+        QCOMPARE(editor.playheadUs(), 2 * kSecond);
+        QCOMPARE(editor.range().startUs, kSecond);
+        QCOMPARE(editor.range().endUs, 3 * kSecond);
+    }
+
+    void collapsesThePlayheadSelectionWhenThePlayheadIsSet() {
+        TimelineEditor editor;
+        editor.addMedia(video(4 * kSecond), 0, 0);
+        editor.setRangeOut(3 * kSecond);
+
+        editor.setPlayhead(2 * kSecond);
+
+        QVERIFY(editor.range().isEmpty());
+    }
+
     void changesNothingWithoutClipsOrRange() {
         TimelineEditor editor;
         editor.addMedia(video(4 * kSecond), 0, 0);

@@ -29,6 +29,8 @@ namespace {
 constexpr int kAudioBitRate = 160'000;
 // Frames each worker composes per batch: enough to keep all busy while the next batch decodes.
 constexpr int kFramesPerWorker = 2;
+// The most one batch of frames may take (source picture, composed canvas, converted frame).
+constexpr qint64 kMaxBatchBytes = 512LL * 1024 * 1024;
 // Bits per pixel per frame for the video bit rate; about 7.5 Mbit/s for 1080×1920 at 30 fps.
 constexpr double kBitsPerPixel = 0.12;
 
@@ -83,10 +85,8 @@ ffmpeg::CodecContextPtr openVideoEncoder(const ExportSettings& settings, bool gl
             context->framerate = AVRational{settings.framesPerSecond, 1};
             context->gop_size = settings.framesPerSecond * 2;
             context->pix_fmt = format;
-            context->bit_rate = settings.videoBitRate > 0
-                                    ? settings.videoBitRate
-                                    : static_cast<int64_t>(kBitsPerPixel * settings.size.width() * settings.size.height() *
-                                                           settings.framesPerSecond);
+            context->bit_rate = settings.videoBitRate > 0 ? settings.videoBitRate
+                                                          : Exporter::automaticVideoBitRate(settings.size, settings.framesPerSecond);
             if (globalHeader) {
                 context->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
             }
@@ -99,7 +99,7 @@ ffmpeg::CodecContextPtr openVideoEncoder(const ExportSettings& settings, bool gl
     return nullptr;
 }
 
-ffmpeg::CodecContextPtr openAudioEncoder(bool globalHeader) {
+ffmpeg::CodecContextPtr openAudioEncoder(bool globalHeader, int bitRate) {
     const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_AAC);
     if (codec == nullptr) {
         return nullptr;
@@ -108,7 +108,7 @@ ffmpeg::CodecContextPtr openAudioEncoder(bool globalHeader) {
     context->sample_fmt = AV_SAMPLE_FMT_FLTP;
     context->sample_rate = AudioDecoder::kSampleRate;
     av_channel_layout_default(&context->ch_layout, AudioDecoder::kChannels);
-    context->bit_rate = kAudioBitRate;
+    context->bit_rate = bitRate > 0 ? bitRate : kAudioBitRate;
     context->time_base = AVRational{1, AudioDecoder::kSampleRate};
     if (globalHeader) {
         context->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -121,7 +121,7 @@ ExportResult failure(const QString& message) { return ExportResult{message, {}, 
 // An encoder for the audio-only export: 16-bit PCM for WAV, AAC otherwise.
 ffmpeg::CodecContextPtr openExportAudioEncoder(bool wav, bool globalHeader) {
     if (!wav) {
-        return openAudioEncoder(globalHeader);
+        return openAudioEncoder(globalHeader, kAudioBitRate);
     }
     const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_PCM_S16LE);
     if (codec == nullptr) {
@@ -216,6 +216,10 @@ ExportResult Exporter::exportAudio(const Timeline& timeline, const QString& path
     return result;
 }
 
+std::int64_t Exporter::automaticVideoBitRate(QSize size, int framesPerSecond) {
+    return static_cast<std::int64_t>(kBitsPerPixel * size.width() * size.height() * framesPerSecond);
+}
+
 QSize Exporter::outputSize(QSize canvas, int maxShorterSide) {
     const int shorter = std::min(canvas.width(), canvas.height());
     const double scale = shorter > maxShorterSide ? static_cast<double>(maxShorterSide) / shorter : 1.0;
@@ -245,7 +249,7 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
     if (!video) {
         return failure(QStringLiteral("No H.264 or MPEG-4 encoder could be opened"));
     }
-    ffmpeg::CodecContextPtr audio = openAudioEncoder(globalHeader);
+    ffmpeg::CodecContextPtr audio = openAudioEncoder(globalHeader, settings.audioBitRate);
     if (!audio) {
         return failure(QStringLiteral("The AAC encoder could not be opened"));
     }
@@ -296,7 +300,12 @@ ExportResult Exporter::run(const Timeline& timeline, const ExportSettings& setti
     // then this thread encodes the batch in order. Decoding stays on one thread (decoders read forward).
     QThreadPool workers;
     workers.setMaxThreadCount(std::max(2, QThread::idealThreadCount() - 1));
-    const int batchSize = workers.maxThreadCount() * kFramesPerWorker;
+    // Up to three batches are in memory at once (decoding, composing, encoding); large canvases get smaller batches.
+    // At 2560×1440 on 20 cores unbounded batches took 3.5 GB and Windows flagged the app as leaking (2026-12-15).
+    const qint64 frameBytes = static_cast<qint64>(canvasSize.width()) * canvasSize.height() * 4 * 2 +
+                              static_cast<qint64>(settings.size.width()) * settings.size.height() * 3 / 2;
+    const int batchSize = static_cast<int>(std::clamp<qint64>(kMaxBatchBytes / std::max<qint64>(frameBytes, 1), 2,
+                                                              workers.maxThreadCount() * kFramesPerWorker));
     struct PendingFrame {
         std::int64_t index = 0;
         std::int64_t positionUs = 0;
