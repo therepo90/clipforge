@@ -36,7 +36,7 @@ private slots:
         const QJsonObject result = (*reply)["result"].toObject();
         QCOMPARE(result["protocolVersion"].toString(), QStringLiteral("2025-03-26"));
         QVERIFY(result["capabilities"].toObject().contains("tools"));
-        QCOMPARE(result["serverInfo"].toObject()["name"].toString(), QStringLiteral("clipforge"));
+        QCOMPARE(result["serverInfo"].toObject()["name"].toString(), QStringLiteral("sillyclipforge"));
         QCOMPARE((*reply)["id"].toInt(), 1);
     }
 

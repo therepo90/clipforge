@@ -17,7 +17,7 @@ class ProduceDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    // The production is named after the project and goes to the Clipforge folder unless changed.
+    // The production is named after the project and goes to the SillyClipforge folder unless changed.
     // canvas is the editing dimensions (named in the presets; the custom size starts from it).
     ProduceDialog(const QString& projectName, QSize canvas, QWidget* parent = nullptr);
 

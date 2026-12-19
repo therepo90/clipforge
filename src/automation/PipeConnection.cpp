@@ -27,7 +27,7 @@ QString PipeConnection::connect() {
         return {};
     }
     if (m_appPath.isEmpty() || !QFileInfo::exists(m_appPath)) {
-        return QStringLiteral("Clipforge is not running and was not found at %1").arg(m_appPath);
+        return QStringLiteral("SillyClipforge is not running and was not found at %1").arg(m_appPath);
     }
     if (!QProcess::startDetached(m_appPath, {})) {
         return QStringLiteral("Could not start %1").arg(m_appPath);
@@ -41,7 +41,7 @@ QString PipeConnection::connect() {
         }
         QThread::msleep(kRetryMs);
     }
-    return QStringLiteral("Started Clipforge, but it did not open its automation pipe in time");
+    return QStringLiteral("Started SillyClipforge, but it did not open its automation pipe in time");
 }
 
 AutomationResult PipeConnection::call(const QString& tool, const QJsonObject& arguments) {
@@ -53,7 +53,7 @@ AutomationResult PipeConnection::call(const QString& tool, const QJsonObject& ar
     m_socket.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
     if (!m_socket.waitForBytesWritten(m_timeouts.callMs)) {
         m_socket.abort();
-        return AutomationResult::failure(QStringLiteral("Lost the connection to Clipforge"));
+        return AutomationResult::failure(QStringLiteral("Lost the connection to SillyClipforge"));
     }
     const QDeadlineTimer deadline(tool == QLatin1String("produce") ? m_timeouts.produceMs : m_timeouts.callMs);
     while (true) {
@@ -72,8 +72,8 @@ AutomationResult PipeConnection::call(const QString& tool, const QJsonObject& ar
         }
         if (deadline.hasExpired() || m_socket.state() != QLocalSocket::ConnectedState) {
             const bool lost = m_socket.state() != QLocalSocket::ConnectedState;
-            return AutomationResult::failure(lost ? QStringLiteral("Clipforge closed the connection")
-                                                  : QStringLiteral("Clipforge did not answer in time"));
+            return AutomationResult::failure(lost ? QStringLiteral("SillyClipforge closed the connection")
+                                                  : QStringLiteral("SillyClipforge did not answer in time"));
         }
         if (m_socket.waitForReadyRead(static_cast<int>(std::min<qint64>(deadline.remainingTime(), 1'000)))) {
             m_buffer += m_socket.readAll();

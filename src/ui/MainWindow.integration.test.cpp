@@ -86,6 +86,14 @@ public:
         QTest::keyClick(&window, static_cast<Qt::Key>(key), modifiers);
     }
 
+    // A playhead selection from the playhead to ten frames right of it (Shift+Right moves the red handle).
+    void selectTenFrames() {
+        for (int frame = 0; frame < 10; ++frame) {
+            key(Qt::Key_Right, Qt::ShiftModifier);
+        }
+        QVERIFY(!window.editor().range().isEmpty());
+    }
+
     const Timeline& timeline() const { return window.editor().timeline(); }
 
     // What dropping Clip Bin tiles (dragged from a tile list) on a widget delivers.
@@ -713,14 +721,68 @@ private slots:
         QCOMPARE(editor.window.editor().range().endUs, range.endUs);
     }
 
+    void keepsThePlayheadSelectionWhenTheRulerIsClicked() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.selectTenFrames();
+        const TimeRange range = editor.window.editor().range();
+
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->rulerPoint(3 * kSecond / 2));
+
+        QVERIFY(std::llabs(editor.window.editor().playheadUs() - 3 * kSecond / 2) < kSecond / 10);
+        QCOMPARE(editor.window.editor().range().startUs, range.startUs);
+        QCOMPARE(editor.window.editor().range().endUs, range.endUs);
+    }
+
+    void keepsThePlayheadSelectionWhileDraggingThePlayhead() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.selectTenFrames();
+        const TimeRange range = editor.window.editor().range();
+        // Zoomed in, so the press lands on the ruler and not on the red handle.
+        for (int step = 0; step < 6; ++step) {
+            editor.key(Qt::Key_Plus, Qt::ControlModifier);
+        }
+
+        editor.drag(editor.view->rulerPoint(kSecond), editor.view->rulerPoint(3 * kSecond / 2));
+
+        QVERIFY(editor.window.editor().playheadUs() > kSecond);
+        QCOMPARE(editor.window.editor().range().startUs, range.startUs);
+        QCOMPARE(editor.window.editor().range().endUs, range.endUs);
+    }
+
+    void keepsThePlayheadSelectionWhenTheScrubberIsClicked() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.selectTenFrames();
+        const TimeRange range = editor.window.editor().range();
+        auto* scrubber = editor.window.findChild<QSlider*>(QStringLiteral("scrubber"));
+
+        QTest::mouseClick(scrubber, Qt::LeftButton, Qt::NoModifier, QPoint(scrubber->width() * 3 / 4, scrubber->height() / 2));
+
+        QVERIFY(editor.window.editor().playheadUs() > range.endUs);
+        QCOMPARE(editor.window.editor().range().startUs, range.startUs);
+        QCOMPARE(editor.window.editor().range().endUs, range.endUs);
+    }
+
+    void clearsThePlayheadSelectionByClickingEmptyTrackSpace() {
+        Editor editor;
+        editor.dropMedia(editor.view->trackPoint(0, 0));
+        editor.selectTenFrames();
+
+        QTest::mouseClick(editor.view, Qt::LeftButton, Qt::NoModifier, editor.view->trackPoint(3 * kSecond, 0));
+
+        QVERIFY(editor.window.editor().range().isEmpty());
+    }
+
     void setsUpClaudeDesktopFromTheHelpDialog() {
         QTemporaryDir folder;
         const QString config = folder.filePath(QStringLiteral("Claude/claude_desktop_config.json"));
-        // Any existing file stands in for clipforge-mcp.exe.
+        // Any existing file stands in for sillyclipforge-mcp.exe.
         const QString mcp = QStringLiteral(CLIPFORGE_FIXTURES_DIR "/README.md");
         ClaudeSetupDialog dialog(mcp, {config});
         QVERIFY(!dialog.isSetUp());
-        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("claudeGuide"))->text().contains(QStringLiteral("clipforge-mcp")));
+        QVERIFY(dialog.findChild<QLabel*>(QStringLiteral("claudeGuide"))->text().contains(QStringLiteral("sillyclipforge-mcp")));
 
         QCOMPARE(dialog.addToClaudeDesktop(), QString());
 
@@ -904,7 +966,7 @@ private slots:
         QCOMPARE(editor.timeline().trackCount(), tracks);
     }
 
-    // Automation: what an agent does through clipforge-mcp lands in the same editor as the user's edits.
+    // Automation: what an agent does through sillyclipforge-mcp lands in the same editor as the user's edits.
 
     void agentEditsTheTimelineWithTools() {
         Editor editor;

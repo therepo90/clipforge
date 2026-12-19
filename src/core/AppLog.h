@@ -7,13 +7,13 @@
 namespace clipforge {
 
 // The application's log file: every Qt message (qInfo/qWarning/qCritical/qFatal) goes to
-// <folder>/clipforge.log as one line, flushed at once so a crash loses nothing. The file is rotated to
-// clipforge.1.log when it grows past kMaxBytes. Thread-safe; the hang watchdog writes from its own thread.
+// <folder>/sillyclipforge.log as one line, flushed at once so a crash loses nothing. The file is rotated to
+// sillyclipforge.1.log when it grows past kMaxBytes. Thread-safe; the hang watchdog writes from its own thread.
 class AppLog final {
 public:
     static constexpr qint64 kMaxBytes = 5 * 1024 * 1024;
-    static constexpr const char* kFileName = "clipforge.log";
-    static constexpr const char* kPreviousFileName = "clipforge.1.log";
+    static constexpr const char* kFileName = "sillyclipforge.log";
+    static constexpr const char* kPreviousFileName = "sillyclipforge.1.log";
 
     // Opens (creates) the log in folder and installs the message handler. Returns an error text, empty on success.
     static QString install(const QString& folder);

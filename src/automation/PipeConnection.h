@@ -6,7 +6,7 @@
 
 namespace clipforge {
 
-// clipforge-mcp's link to the app over the automation pipe. Blocking, for a bridge that has nothing else to do.
+// sillyclipforge-mcp's link to the app over the automation pipe. Blocking, for a bridge that has nothing else to do.
 // When no app answers it starts one (appPath) and waits for its pipe.
 class PipeConnection final : public AppConnection {
 public:

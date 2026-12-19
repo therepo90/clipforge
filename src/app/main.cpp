@@ -10,22 +10,42 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
+#include <QSettings>
 #include <QSysInfo>
+
+namespace {
+
+// Before the rename to SillyClipforge (ADR 0018) preferences and recent projects were kept under "Clipforge";
+// copy them once so the user finds them again.
+void takeOverLegacySettings() {
+    QSettings settings;
+    if (!settings.allKeys().isEmpty()) {
+        return;
+    }
+    const QSettings legacy(QStringLiteral("Clipforge"), QStringLiteral("Clipforge"));
+    for (const QString& key : legacy.allKeys()) {
+        settings.setValue(key, legacy.value(key));
+    }
+}
+
+} // namespace
 
 int main(int argc, char* argv[]) {
     QApplication application(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("Clipforge"));
+    QApplication::setApplicationName(QStringLiteral("SillyClipforge"));
     // Where QSettings keeps preferences such as snapping.
-    QApplication::setOrganizationName(QStringLiteral("Clipforge"));
+    QApplication::setOrganizationName(QStringLiteral("SillyClipforge"));
     QApplication::setApplicationVersion(QStringLiteral(CLIPFORGE_VERSION));
+    takeOverLegacySettings();
 
-    // Everything that goes wrong lands in ~/Clipforge/logs: the log, crash and hang dumps.
+    // Everything that goes wrong lands in ~/SillyClipforge/logs: the log, crash and hang dumps.
     const QString logFolder = QDir(clipforge::Workspace::folder()).filePath(QStringLiteral("logs"));
     clipforge::AppLog::install(logFolder);
     clipforge::CrashGuard crashGuard(logFolder);
     // FFmpeg logs every probe to stderr by default; only its errors go to the log.
     clipforge::FfmpegLog::install();
-    qInfo("Clipforge %s started (Qt %s, %s, %s)", CLIPFORGE_VERSION, qVersion(), qPrintable(QSysInfo::prettyProductName()),
+    qInfo("SillyClipforge %s started (Qt %s, %s, %s)", CLIPFORGE_VERSION, qVersion(),
+          qPrintable(QSysInfo::prettyProductName()),
           qPrintable(QSysInfo::currentCpuArchitecture()));
 
     clipforge::Theme::apply(application);
@@ -38,11 +58,11 @@ int main(int argc, char* argv[]) {
                                     QStringLiteral("[media...]"));
     arguments.process(application);
 
-    // Agents drive this window through clipforge-mcp over the user's automation pipe.
+    // Agents drive this window through sillyclipforge-mcp over the user's automation pipe.
     clipforge::MainWindow window({.automationPipe = clipforge::AutomationTools::defaultPipeName()});
     window.show();
     window.importFiles(arguments.positionalArguments());
     const int code = QApplication::exec();
-    qInfo("Clipforge exits with code %d", code);
+    qInfo("SillyClipforge exits with code %d", code);
     return code;
 }

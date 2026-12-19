@@ -363,6 +363,18 @@ private slots:
         QCOMPARE(editor.playheadUs(), kSecond);
     }
 
+    void keepsThePlayheadSelectionWhenStepping() {
+        TimelineEditor editor;
+        editor.setPlayhead(kSecond);
+        editor.extendRange(30);
+
+        editor.stepFrames(-15);
+
+        QCOMPARE(editor.range().startUs, kSecond);
+        QCOMPARE(editor.range().endUs, 2 * kSecond);
+        QCOMPARE(editor.playheadUs(), 3 * kSecond / 2);
+    }
+
     void movesTheInAndOutHandles() {
         TimelineEditor editor;
         editor.setPlayhead(kSecond);

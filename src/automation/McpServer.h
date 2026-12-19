@@ -16,7 +16,7 @@ public:
     virtual AutomationResult call(const QString& tool, const QJsonObject& arguments) = 0;
 };
 
-// The Model Context Protocol (JSON-RPC 2.0 over stdio, one message per line) for clipforge-mcp: answers
+// The Model Context Protocol (JSON-RPC 2.0 over stdio, one message per line) for sillyclipforge-mcp: answers
 // initialize, ping and tools/list itself and passes tools/call to the app.
 class McpServer final {
 public:

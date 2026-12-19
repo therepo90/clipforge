@@ -1,4 +1,10 @@
-# HANDOFF – Clipforge project state
+# HANDOFF – SillyClipforge (formerly Clipforge) project state
+
+**2026-12-19:** renamed to SillyClipforge (ADR 0018: `SillyClipforge.exe`, `sillyclipforge-mcp.exe`, MCP name
+`sillyclipforge`, `~/SillyClipforge` with fallback to an existing `~/Clipforge`), "silly" lettering in the icon,
+public README with screenshots (`tools/screenshots.py`), MCP demo re-recorded. Uncommitted, together with the
+ADR 0017 icon and the playhead-selection fix below; built (Debug + Release) and 26/26 tests pass. Older sections
+below use the old names.
 
 Updated 2026-12-16. **Start at section 8: the stability + editing comfort round (ADR 0015) is done and uncommitted, waiting for "zrób commit".** A new agent should read this file, then [AGENTS.md](AGENTS.md) (how to build/test, conventions,
 gotchas), then the ADRs in [docs/adr](docs/adr/README.md).

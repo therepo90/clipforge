@@ -58,7 +58,7 @@ protected:
 class FullScreenWindow final : public QWidget {
 public:
     explicit FullScreenWindow(std::function<void()> leave) : m_leave(std::move(leave)) {
-        setWindowTitle(QObject::tr("Clipforge preview"));
+        setWindowTitle(QObject::tr("SillyClipforge preview"));
         setAutoFillBackground(true);
         QPalette black = palette();
         black.setColor(QPalette::Window, Qt::black);

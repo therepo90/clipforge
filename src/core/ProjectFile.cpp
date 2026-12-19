@@ -257,11 +257,11 @@ std::optional<ProjectData> ProjectFile::load(const QString& path, QString& error
     const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
     const QJsonObject root = document.object();
     if (parseError.error != QJsonParseError::NoError || root.value(QLatin1String(key::format)).toString() != QLatin1String(kFormatName)) {
-        error = QStringLiteral("%1 is not a Clipforge project").arg(path);
+        error = QStringLiteral("%1 is not a SillyClipforge project").arg(path);
         return std::nullopt;
     }
     if (root.value(QLatin1String(key::version)).toInt() > kFormatVersion) {
-        error = QStringLiteral("%1 was saved by a newer Clipforge").arg(path);
+        error = QStringLiteral("%1 was saved by a newer SillyClipforge").arg(path);
         return std::nullopt;
     }
 

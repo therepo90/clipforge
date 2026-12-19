@@ -43,10 +43,10 @@ struct MainWindowOptions {
     QString settingsFile;
     // Where the Library's media is (default: library/ next to the executable).
     QString libraryFolder;
-    // The local pipe agents drive the app through (clipforge-mcp); empty = no automation (tests).
+    // The local pipe agents drive the app through (sillyclipforge-mcp); empty = no automation (tests).
     QString automationPipe;
     // Unsaved work is saved this often (0 = never): into the project file, or for an untitled project into
-    // autosaveFolder (default ~/Clipforge/Autosave).
+    // autosaveFolder (default ~/SillyClipforge/Autosave).
     int autosaveIntervalMs = 60'000;
     QString autosaveFolder;
 };

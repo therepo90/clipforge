@@ -240,7 +240,7 @@ MainWindow::MainWindow(MainWindowOptions options, QWidget* parent)
     if (!m_options.automationPipe.isEmpty()) {
         m_automationServer = new AutomationServer(
             [this](const QString& tool, const QJsonObject& arguments) { return m_automation->execute(tool, arguments); }, this);
-        // A second Clipforge leaves the pipe to the first one; agents drive that one.
+        // A second SillyClipforge leaves the pipe to the first one; agents drive that one.
         if (const QString error = m_automationServer->listen(m_options.automationPipe); !error.isEmpty()) {
             qWarning("Automation pipe not available: %s", qPrintable(error));
         }
@@ -300,7 +300,7 @@ void MainWindow::createMenus() {
     file->addSeparator();
     m_recentMenu = file->addMenu(tr("&Recent projects"));
     connect(m_recentMenu, &QMenu::aboutToShow, this, &MainWindow::fillRecentMenu);
-    file->addAction(Icons::icon(IconKind::Folder), tr("Open the Clipforge folder"), this,
+    file->addAction(Icons::icon(IconKind::Folder), tr("Open the SillyClipforge folder"), this,
                     [] { QDesktopServices::openUrl(QUrl::fromLocalFile(Workspace::folder())); });
     file->addSeparator();
     m_actions.produce = makeAction(fileGroup, tr("&Produce and share..."), {QKeySequence(Qt::CTRL | Qt::Key_P)},
@@ -447,8 +447,8 @@ void MainWindow::createMenus() {
         ShortcutsDialog(shortcutGroups(), this).exec();
     });
     help->addSeparator();
-    help->addAction(tr("About Clipforge"), this, [this] {
-        QMessageBox::about(this, tr("About Clipforge"), tr("Clipforge %1\nScreen recording and video editing.")
+    help->addAction(tr("About SillyClipforge"), this, [this] {
+        QMessageBox::about(this, tr("About SillyClipforge"), tr("SillyClipforge %1\nScreen recording and video editing.")
                                                              .arg(QApplication::applicationVersion()));
     });
 }
@@ -600,7 +600,7 @@ bool MainWindow::hasUnsavedChanges() const {
 
 void MainWindow::updateTitle() {
     const QString name = m_projectPath.isEmpty() ? tr("Untitled") : QFileInfo(m_projectPath).completeBaseName();
-    setWindowTitle(tr("%1[*] - Clipforge").arg(name));
+    setWindowTitle(tr("%1[*] - SillyClipforge").arg(name));
     setWindowModified(hasUnsavedChanges());
 }
 
@@ -671,7 +671,7 @@ bool MainWindow::maybeSave() {
         return true;
     }
     const QString name = m_projectPath.isEmpty() ? tr("Untitled") : QFileInfo(m_projectPath).fileName();
-    const auto answer = QMessageBox::question(this, tr("Clipforge"), tr("Save changes to %1?").arg(name),
+    const auto answer = QMessageBox::question(this, tr("SillyClipforge"), tr("Save changes to %1?").arg(name),
                                               QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
     if (answer == QMessageBox::Save) {
         return saveProjectCommand();
@@ -690,7 +690,7 @@ void MainWindow::openProjectCommand() {
         return;
     }
     const QString path = QFileDialog::getOpenFileName(this, tr("Open project"), m_projectPath.isEmpty() ? Workspace::folder() : QFileInfo(m_projectPath).absolutePath(),
-                                                      tr("Clipforge projects (*.%1)").arg(QLatin1String(ProjectFile::kExtension)));
+                                                      tr("SillyClipforge projects (*.%1)").arg(QLatin1String(ProjectFile::kExtension)));
     if (path.isEmpty()) {
         return;
     }
@@ -721,7 +721,7 @@ bool MainWindow::saveProjectAsCommand() {
                                                 QDir(folder).filePath(QFileInfo(m_projectPath).fileName().isEmpty()
                                                                           ? tr("Untitled.cfproj")
                                                                           : QFileInfo(m_projectPath).fileName()),
-                                                tr("Clipforge projects (*.%1)").arg(QLatin1String(ProjectFile::kExtension)));
+                                                tr("SillyClipforge projects (*.%1)").arg(QLatin1String(ProjectFile::kExtension)));
     if (path.isEmpty()) {
         return false;
     }
@@ -850,7 +850,8 @@ void MainWindow::setShownPosition(std::int64_t positionUs) {
         m_source->positionUs = std::clamp<std::int64_t>(positionUs, 0, m_source->timeline.durationUs());
         updatePreview();
     } else {
-        m_editor.setPlayhead(positionUs);
+        // Seeking with the scrubber keeps the playhead selection, as moving the playhead on the ruler does.
+        m_editor.movePlayhead(positionUs);
     }
 }
 
@@ -1141,9 +1142,9 @@ QString MainWindow::autosave() {
 
 QString MainWindow::clipforgeMcpPath() {
 #if defined(Q_OS_WIN)
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge-mcp.exe"));
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("sillyclipforge-mcp.exe"));
 #else
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge-mcp"));
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("sillyclipforge-mcp"));
 #endif
 }
 

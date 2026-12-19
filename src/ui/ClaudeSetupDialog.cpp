@@ -51,25 +51,25 @@ ClaudeSetupDialog::ClaudeSetupDialog(const QString& mcpPath, const QStringList& 
     guide->setTextInteractionFlags(Qt::TextBrowserInteraction);
     guide->setOpenExternalLinks(true);
     guide->setText(tr("<h3>Edit your video by writing to Claude</h3>"
-                      "<p>Clipforge comes with an MCP server, <b>clipforge-mcp</b>. Once Claude Desktop knows about it, you "
+                      "<p>SillyClipforge comes with an MCP server, <b>sillyclipforge-mcp</b>. Once Claude Desktop knows about it, you "
                       "can ask Claude in plain words to import media, cut, move clips, add callouts, change the sound, "
                       "take snapshots and produce. Every change shows here live, and Ctrl+Z undoes it.</p>"
                       "<h4>Set it up once</h4>"
                       "<ol>"
-                      "<li>Click <b>Add Clipforge to Claude Desktop</b> below.</li>"
+                      "<li>Click <b>Add SillyClipforge to Claude Desktop</b> below.</li>"
                       "<li>Quit Claude Desktop completely (right-click its tray icon › Quit) and start it again.</li>"
-                      "<li>In a new chat, the tools button (sliders icon) lists <b>clipforge</b>. Claude asks before it "
+                      "<li>In a new chat, the tools button (sliders icon) lists <b>sillyclipforge</b>. Claude asks before it "
                       "uses a tool the first time: allow it.</li>"
                       "</ol>"
                       "<h4>Then just write, for example</h4><ul>%1</ul>"
                       "<h4>Good to know</h4>"
                       "<ul>"
-                      "<li>Claude starts Clipforge if it is not open, and works on the project that is open.</li>"
+                      "<li>Claude starts SillyClipforge if it is not open, and works on the project that is open.</li>"
                       "<li>Times are on the timeline (minutes:seconds). Claude can call <i>get_state</i> to see the clips and "
                       "<i>snapshot</i> to look at a frame before it changes things.</li>"
-                      "<li>Playback is not a tool: Claude never plays sound. Produce writes to ~/Clipforge unless you name a "
+                      "<li>Playback is not a tool: Claude never plays sound. Produce writes to ~/SillyClipforge unless you name a "
                       "file.</li>"
-                      "<li>Claude Code: <code>claude mcp add clipforge -- \"%2\"</code> (button below).</li>"
+                      "<li>Claude Code: <code>claude mcp add sillyclipforge -- \"%2\"</code> (button below).</li>"
                       "</ul>")
                        .arg(examples.join(QString()), m_mcpPath.toHtmlEscaped()));
 
@@ -86,7 +86,7 @@ ClaudeSetupDialog::ClaudeSetupDialog(const QString& mcpPath, const QStringList& 
     m_status->setObjectName(QStringLiteral("claudeStatus"));
     m_status->setWordWrap(true);
 
-    m_add = new QPushButton(tr("Add Clipforge to Claude Desktop"), this);
+    m_add = new QPushButton(tr("Add SillyClipforge to Claude Desktop"), this);
     m_add->setObjectName(QStringLiteral("addToClaude"));
     connect(m_add, &QPushButton::clicked, this, [this] {
         const QString error = addToClaudeDesktop();
@@ -95,7 +95,7 @@ ClaudeSetupDialog::ClaudeSetupDialog(const QString& mcpPath, const QStringList& 
         } else {
             QMessageBox::information(this, windowTitle(),
                                      tr("Done. Quit Claude Desktop completely (tray icon › Quit) and start it again; then "
-                                        "Clipforge's tools are there in a new chat."));
+                                        "SillyClipforge's tools are there in a new chat."));
         }
     });
     auto* copyConfig = new QPushButton(tr("Copy configuration"), this);
@@ -105,7 +105,7 @@ ClaudeSetupDialog::ClaudeSetupDialog(const QString& mcpPath, const QStringList& 
     });
     auto* copyCommand = new QPushButton(tr("Copy Claude Code command"), this);
     connect(copyCommand, &QPushButton::clicked, this, [this] {
-        QGuiApplication::clipboard()->setText(QStringLiteral("claude mcp add clipforge -- \"%1\"").arg(m_mcpPath));
+        QGuiApplication::clipboard()->setText(QStringLiteral("claude mcp add sillyclipforge -- \"%1\"").arg(m_mcpPath));
     });
 
     auto* actions = new QHBoxLayout;
@@ -128,7 +128,7 @@ ClaudeSetupDialog::ClaudeSetupDialog(const QString& mcpPath, const QStringList& 
 
 QString ClaudeSetupDialog::addToClaudeDesktop() {
     if (!QFileInfo::exists(m_mcpPath)) {
-        return tr("clipforge-mcp was not found at %1. Build the app again.").arg(m_mcpPath);
+        return tr("sillyclipforge-mcp was not found at %1. Build the app again.").arg(m_mcpPath);
     }
     QStringList errors;
     for (const QString& path : m_configPaths) {
@@ -136,7 +136,7 @@ QString ClaudeSetupDialog::addToClaudeDesktop() {
         if (!error.isEmpty()) {
             errors.append(error);
         } else {
-            qInfo("claude: added clipforge-mcp to %s", qPrintable(path));
+            qInfo("claude: added sillyclipforge-mcp to %s", qPrintable(path));
         }
     }
     updateStatus();

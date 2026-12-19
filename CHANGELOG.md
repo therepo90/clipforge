@@ -1,11 +1,33 @@
 # Changelog
 
-What changed in Clipforge, newest first. Every commit adds its section here in the same commit
+What changed in SillyClipforge (called Clipforge until 2026-12-19), newest first. Every commit adds its section here in the same commit
 ([Keep a Changelog](https://keepachangelog.com) style: Added / Changed / Fixed / Removed).
 
-## Unreleased
+## 2026-12-19 – rename to SillyClipforge, public README and license, Flash play icon (ADR 0017, 0018)
 
-## 2026-12-16 – reliable snapping, Claude Desktop set-up (ADR 0016)
+### Added
+
+- A README for the public GitHub page with screenshots of the editor, the Library, Callouts and Audio tabs, and a
+  new recording of the "edit with Claude" demo; `tools/screenshots.py` takes the screenshots again.
+- `LICENSE`: all rights reserved (RepoGamesStudio), as for SillyNotes – the code is public to read, not to use.
+
+### Changed
+
+- Clipforge is now **SillyClipforge** (ADR 0018): window title, menus, dialogs, `SillyClipforge.exe`,
+  `sillyclipforge-mcp.exe`, the MCP server name `sillyclipforge` and the folder `~/SillyClipforge`. If you already
+  have a `~/Clipforge` folder, SillyClipforge keeps using it, and your settings and recent projects are taken over.
+  Add SillyClipforge to Claude Desktop again (*Help › Edit with Claude (MCP)*) and recreate the desktop shortcut.
+- The app icon has "silly" written across the play button, like SillyNotes' icon.
+- New app icon "Flash play" (ADR 0017): a black play button with a green lightning bolt on a green disc, black
+  tile, flat colours. Replaces the neon comic play button.
+
+### Fixed
+
+- Moving the playhead (clicking or dragging on the ruler, clicking the preview's scrubber, the arrow keys and
+  Ctrl+arrows) no longer clears the
+  playhead selection between the green and red handles; clicking empty track space still clears it.
+
+## 2026-12-16 – 6f23e4d – reliable snapping, Claude Desktop set-up (ADR 0016)
 
 ### Fixed
 

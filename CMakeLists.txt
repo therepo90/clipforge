@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(clipforge VERSION 0.1.0 LANGUAGES CXX)
+project(sillyclipforge VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ enable_testing()
 
 if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8)
-    # Release keeps symbols (.pdb next to the exe) so crash and hang dumps in ~/Clipforge/logs/dumps show stacks.
+    # Release keeps symbols (.pdb next to the exe) so crash and hang dumps in ~/SillyClipforge/logs/dumps show stacks.
     add_compile_options($<$<CONFIG:Release>:/Zi>)
     add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 else()
@@ -91,38 +91,38 @@ add_library(clipforge_ui STATIC
 )
 target_link_libraries(clipforge_ui PUBLIC clipforge_core clipforge_automation Qt6::Widgets)
 
-# The .exe's icon in Explorer comes from assets/clipforge.ico, written by clipforge-icon-export from the icon
+# The .exe's icon in Explorer comes from assets/sillyclipforge.ico, written by sillyclipforge-icon-export from the icon
 # drawn in code (Icons::appIcon).
 set(CLIPFORGE_APP_SOURCES src/app/main.cpp src/app/CrashGuard.cpp)
 if(WIN32)
-    list(APPEND CLIPFORGE_APP_SOURCES src/app/clipforge.rc)
+    list(APPEND CLIPFORGE_APP_SOURCES src/app/sillyclipforge.rc)
 endif()
-qt_add_executable(clipforge WIN32 MACOSX_BUNDLE ${CLIPFORGE_APP_SOURCES})
+qt_add_executable(SillyClipforge WIN32 MACOSX_BUNDLE ${CLIPFORGE_APP_SOURCES})
 
-qt_add_executable(clipforge-icon-export src/app/IconExport.main.cpp)
-target_link_libraries(clipforge-icon-export PRIVATE clipforge_ui)
-target_link_libraries(clipforge PRIVATE clipforge_ui FFmpeg::avutil)
+qt_add_executable(sillyclipforge-icon-export src/app/IconExport.main.cpp)
+target_link_libraries(sillyclipforge-icon-export PRIVATE clipforge_ui)
+target_link_libraries(SillyClipforge PRIVATE clipforge_ui FFmpeg::avutil)
 if(WIN32)
     # CrashGuard: minidumps and process status.
-    target_link_libraries(clipforge PRIVATE dbghelp psapi)
+    target_link_libraries(SillyClipforge PRIVATE dbghelp psapi)
 endif()
-target_compile_definitions(clipforge PRIVATE CLIPFORGE_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(SillyClipforge PRIVATE CLIPFORGE_VERSION="${PROJECT_VERSION}")
 
-# The MCP server agents start over stdio; next to clipforge.exe, whose deployed Qt DLLs it uses.
-qt_add_executable(clipforge-mcp src/app/Mcp.main.cpp)
-target_link_libraries(clipforge-mcp PRIVATE clipforge_automation)
-add_dependencies(clipforge-mcp clipforge)
+# The MCP server agents start over stdio; next to SillyClipforge.exe, whose deployed Qt DLLs it uses.
+qt_add_executable(sillyclipforge-mcp src/app/Mcp.main.cpp)
+target_link_libraries(sillyclipforge-mcp PRIVATE clipforge_automation)
+add_dependencies(sillyclipforge-mcp SillyClipforge)
 
 set(CLIPFORGE_QT_BIN_DIR "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
 
 if(WIN32)
     # Make the build directory runnable: Qt DLLs and plugins via windeployqt, FFmpeg DLLs copied.
     file(GLOB CLIPFORGE_FFMPEG_DLLS "${FFmpeg_BIN_DIR}/*.dll")
-    add_custom_command(TARGET clipforge POST_BUILD
+    add_custom_command(TARGET SillyClipforge POST_BUILD
         COMMAND "${CLIPFORGE_QT_BIN_DIR}/windeployqt.exe" --no-translations --no-compiler-runtime
-            --no-system-d3d-compiler --no-opengl-sw --verbose 0 "$<TARGET_FILE:clipforge>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CLIPFORGE_FFMPEG_DLLS} "$<TARGET_FILE_DIR:clipforge>"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/library" "$<TARGET_FILE_DIR:clipforge>/library"
+            --no-system-d3d-compiler --no-opengl-sw --verbose 0 "$<TARGET_FILE:SillyClipforge>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CLIPFORGE_FFMPEG_DLLS} "$<TARGET_FILE_DIR:SillyClipforge>"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/library" "$<TARGET_FILE_DIR:SillyClipforge>/library"
         VERBATIM
     )
 endif()

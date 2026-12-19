@@ -1,7 +1,7 @@
-"""Records the "driving Clipforge from Claude Code" how-to video (docs/media/mcp-demo.mp4 and .gif).
+"""Records the "driving SillyClipforge from Claude Code" how-to video (docs/media/mcp-demo.mp4 and .gif).
 
-It plays the part of the agent: starts clipforge-mcp.exe (which starts Clipforge), sends the tool calls Claude Code
-would send for each request, and captures the Clipforge window after every step (PrintWindow, so nothing is clicked
+It plays the part of the agent: starts sillyclipforge-mcp.exe (which starts SillyClipforge), sends the tool calls Claude Code
+would send for each request, and captures the SillyClipforge window after every step (PrintWindow, so nothing is clicked
 or typed on the desktop). FFmpeg then puts each capture under a caption with what you would type in Claude Code and
 which tool Claude calls, and joins the steps into an MP4 and a GIF. Windows only; no sound is played or recorded.
 
@@ -37,7 +37,7 @@ class BitmapInfoHeader(ctypes.Structure):
 
 
 def main_window(process_id):
-    """The Clipforge main window: Qt names its top-level window class ...QWindowIcon."""
+    """The SillyClipforge main window: Qt names its top-level window class ...QWindowIcon."""
     found = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -104,11 +104,11 @@ class Agent:
 
 
 def clipforge_process_id():
-    output = subprocess.run(["tasklist", "/FI", "IMAGENAME eq clipforge.exe", "/FO", "CSV", "/NH"],
+    output = subprocess.run(["tasklist", "/FI", "IMAGENAME eq SillyClipforge.exe", "/FO", "CSV", "/NH"],
                             capture_output=True, text=True).stdout
     for line in output.splitlines():
         fields = line.strip('"').split('","')
-        if len(fields) > 1 and fields[0].lower() == "clipforge.exe":
+        if len(fields) > 1 and fields[0].lower() == "sillyclipforge.exe":
             return int(fields[1])
     return None
 
@@ -185,23 +185,23 @@ def encode(ffmpeg, frames, folder, out_mp4, out_gif):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--build", required=True, help="folder with clipforge.exe, clipforge-mcp.exe and library/")
+    parser.add_argument("--build", required=True, help="folder with SillyClipforge.exe, sillyclipforge-mcp.exe and library/")
     parser.add_argument("--ffmpeg", required=True)
     parser.add_argument("--out", required=True)
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     user32.SetProcessDPIAware()  # else window sizes come back scaled and captures are cropped
     os.makedirs(options.out, exist_ok=True)
-    folder = tempfile.mkdtemp(prefix="clipforge-mcp-demo-")
+    folder = tempfile.mkdtemp(prefix="sillyclipforge-mcp-demo-")
     library = os.path.abspath(os.path.join(options.build, "library"))
     workspace = os.path.join(folder, "work")
     os.makedirs(workspace)
 
     if clipforge_process_id():
-        sys.exit("Close Clipforge first: the demo starts its own.")
+        sys.exit("Close SillyClipforge first: the demo starts its own.")
 
     frames = [card(options.ffmpeg, os.path.join(library, "Background Gradient.jpg"), [
-        ("Clipforge + Claude Code", "seguibl.ttf", 120, "white", 330),
+        ("SillyClipforge + Claude Code", "seguibl.ttf", 120, "white", 330),
         ("Edit your video by asking, over MCP", "seguisb.ttf", 58, "white", 500),
         ("Every edit shows live in the editor and can be undone", "segoeui.ttf", 44, "white@0.85", 600),
     ], folder, 0)]
@@ -211,7 +211,7 @@ def main():
     music = os.path.join(library, "Upbeat Pop.m4a")
     short = os.path.join(workspace, "demo-short.mp4")
     steps = [
-        ('"Start a new Clipforge project."', "new_project()  - Claude starts Clipforge if it is not running",
+        ('"Start a new SillyClipforge project."', "new_project()  - Claude starts SillyClipforge if it is not running",
          lambda a: a.call("new_project", {})),
         ('"Put the neon title card and the intro swirl on the timeline."',
          'add_to_timeline(path="Title Neon.jpg", start=0) · add_to_timeline(path="Intro Swirl.mp4", start=5)',
@@ -237,7 +237,7 @@ def main():
          lambda a: a.call("produce", {"path": short, "preset": "youtube_short"})),
     ]
 
-    agent = Agent(os.path.join(options.build, "clipforge-mcp.exe"))
+    agent = Agent(os.path.join(options.build, "sillyclipforge-mcp.exe"))
     try:
         for index, (prompt, tool, act) in enumerate(steps, start=1):
             print(f"→ {prompt}", flush=True)
@@ -267,7 +267,7 @@ def main():
         ("Set it up once", "seguibl.ttf", 100, "white", 250),
         ("Build Release; Claude Code in the project folder reads .mcp.json.", "seguisb.ttf", 44, "white", 420),
         ("Anywhere else:", "seguisb.ttf", 44, "white", 520),
-        ("claude mcp add clipforge -- <path>/clipforge-mcp.exe", "consola.ttf", 44, "0xd6ffe0", 600),
+        ("claude mcp add sillyclipforge -- <path>/sillyclipforge-mcp.exe", "consola.ttf", 44, "0xd6ffe0", 600),
     ], folder, index + 1))
 
     encode(options.ffmpeg, frames, folder, os.path.join(options.out, "mcp-demo.mp4"),

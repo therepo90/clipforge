@@ -1,6 +1,6 @@
 # 0010. Clip Bin groups, the Library and the Clipforge folder
 
-- Status: Accepted
+- Status: Accepted, amended by 0018
 - Date: 2026-10-29
 
 ## Context

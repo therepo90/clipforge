@@ -22,13 +22,13 @@ AutomationServer::AutomationServer(Handler handler, QObject* parent)
 AutomationServer::~AutomationServer() = default;
 
 QString AutomationServer::listen(const QString& name) {
-    // Windows lets a second process open more instances of the same pipe name, so check for a Clipforge that
+    // Windows lets a second process open more instances of the same pipe name, so check for a SillyClipforge that
     // already answers instead of relying on listen() to fail.
     QLocalSocket probe;
     probe.connectToServer(name);
     if (probe.waitForConnected(kProbeMs)) {
         probe.abort();
-        return QStringLiteral("Another Clipforge already listens on %1").arg(name);
+        return QStringLiteral("Another SillyClipforge already listens on %1").arg(name);
     }
     if (m_server->listen(name)) {
         return {};

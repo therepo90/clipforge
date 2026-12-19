@@ -6,10 +6,10 @@
 namespace clipforge {
 
 // Claude Desktop's MCP configuration (claude_desktop_config.json, key "mcpServers"): Help › Edit with Claude adds
-// clipforge-mcp there so the user can edit by writing in Claude Desktop (ADR 0016).
+// sillyclipforge-mcp there so the user can edit by writing in Claude Desktop (ADR 0016).
 class ClaudeDesktopConfig final {
 public:
-    static constexpr const char* kServerName = "clipforge";
+    static constexpr const char* kServerName = "sillyclipforge";
 
     // The config files Claude Desktop reads here: %APPDATA%\Claude\claude_desktop_config.json (macOS:
     // ~/Library/Application Support/Claude/...), plus the Microsoft Store package's own copy where one exists.
@@ -19,7 +19,7 @@ public:
     static QString addServer(const QString& configPath, const QString& name, const QString& command);
     // Whether the file names that server with that command.
     static bool hasServer(const QString& configPath, const QString& name, const QString& command);
-    // The JSON to paste by hand: {"mcpServers": {"clipforge": {"command": "..."}}}.
+    // The JSON to paste by hand: {"mcpServers": {"sillyclipforge": {"command": "..."}}}.
     static QString snippet(const QString& name, const QString& command);
 };
 

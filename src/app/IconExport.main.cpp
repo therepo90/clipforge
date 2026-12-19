@@ -1,11 +1,11 @@
 // Writes the application icon (drawn in code by Icons::appIcon) to an .ico file, for the Windows resource that
-// gives clipforge.exe its icon in Explorer. Run after changing the icon:
-//   clipforge-icon-export <path/to/clipforge.ico>     (or <preview.png> for one 512 px picture)
+// gives SillyClipforge.exe its icon in Explorer. Run after changing the icon:
+//   sillyclipforge-icon-export <path/to/clipforge.ico>     (or <preview.png> for one 512 px picture)
 
 #include "ui/Icons.h"
 
 #include <QBuffer>
-#include <QCoreApplication>
+#include <QGuiApplication>
 #include <QFile>
 #include <QtEndian>
 
@@ -52,12 +52,12 @@ QByteArray icoWithSizes(const QList<int>& sizes) {
 } // namespace
 
 int main(int argc, char* argv[]) {
-    // No QGuiApplication: painting a QImage needs no window system, so the tool cannot fail (and, in a Debug build,
-    // pop up an abort dialog) for want of a platform plugin.
-    QCoreApplication application(argc, argv);
-    const QStringList arguments = QCoreApplication::arguments();
+    // A QGuiApplication for the fonts of the "silly" lettering (ADR 0018). Run the Release build next to the
+    // deployed Qt, and not on the offscreen platform, which has no fonts (the letters come out as boxes).
+    QGuiApplication application(argc, argv);
+    const QStringList arguments = QGuiApplication::arguments();
     if (arguments.size() != 2) {
-        std::fprintf(stderr, "usage: clipforge-icon-export <output.ico>\n");
+        std::fprintf(stderr, "usage: sillyclipforge-icon-export <output.ico>\n");
         return 2;
     }
     // A .png path writes one large preview instead, to look at the design before replacing the icon.

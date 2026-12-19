@@ -56,9 +56,9 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Select to beginning / end | Ctrl+Shift+Home / Ctrl+Shift+End | ✔ |
 | Previous / next clip | Ctrl+Alt+Left / Ctrl+Alt+Right | ✔ |
 | Select previous / next clip | Ctrl+Shift+Alt+Left / Ctrl+Shift+Alt+Right | ✔ |
-| Step backward / forward (one frame) | Ctrl+Left / Ctrl+Right (hold to repeat) | ✔ |
+| Step backward / forward (one frame) | Ctrl+Left / Ctrl+Right (hold to repeat) | ✔ (the playhead selection stays) |
 | Step selection | Ctrl+Shift+Left / Ctrl+Shift+Right | ✔ |
-| Step / rewind / fast forward | Left / Right (hold to repeat) | ✔ (the timeline scrolls to keep the playhead in view) |
+| Step / rewind / fast forward | Left / Right (hold to repeat) | ✔ (the timeline scrolls to keep the playhead in view; the playhead selection stays) |
 | Play with a playhead selection | Space / Ctrl+Space | ✔ plays only between the green and red handles (from the green one unless the playhead is inside); the selection stays |
 
 ## Timeline view (View menu)
@@ -84,8 +84,8 @@ Status: ✔ implemented · ◐ partly · ✘ not yet
 | Drag clip end | Trim in / out, limited by the source media | ✔ |
 | Shift+drag clip end | Ripple trim | ✔ |
 | Alt+drag clip end | Extend frame | ✘ |
-| Drag playhead / click ruler | Move the playhead; dragging snaps to clip edges and the selection's ends (Ctrl: no snapping) | ✔ |
-| Click empty track space | Moves the playhead there, clears the selection | ✔ |
+| Drag playhead / click ruler | Move the playhead; dragging snaps to clip edges and the selection's ends (Ctrl: no snapping); the playhead selection (green to red) stays, as with the preview's scrubber | ✔ |
+| Click empty track space | Moves the playhead there, clears the selection and the playhead selection | ✔ |
 | Drag on empty track space | Selection box (Ctrl/Shift add to the selection) | ✔ |
 | Scroll the tracks | The ruler with the playhead head and its handles stays in view | ✔ |
 | Right-click a track | Insert track above/below, Remove track, Remove all empty tracks, Rename, Select all media on track, Lock, Disable | ✔ |

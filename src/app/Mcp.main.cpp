@@ -1,6 +1,6 @@
-// clipforge-mcp: the MCP server an agent (e.g. Claude Code) starts over stdio. It passes tool calls to the
-// Clipforge window on the user's automation pipe and starts Clipforge when it is not running.
-//   claude mcp add clipforge -- <build>\Release\clipforge-mcp.exe
+// sillyclipforge-mcp: the MCP server an agent (e.g. Claude Code) starts over stdio. It passes tool calls to the
+// SillyClipforge window on the user's automation pipe and starts SillyClipforge when it is not running.
+//   claude mcp add sillyclipforge -- <build>\Release\sillyclipforge-mcp.exe
 
 #include "automation/AutomationTools.h"
 #include "automation/McpServer.h"
@@ -25,11 +25,11 @@ int main(int argc, char* argv[]) {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
 #if defined(Q_OS_MACOS)
-    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge"));
+    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("SillyClipforge"));
 #elif defined(Q_OS_WIN)
-    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge.exe"));
+    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("SillyClipforge.exe"));
 #else
-    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("clipforge"));
+    const QString app = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("SillyClipforge"));
 #endif
     clipforge::PipeConnection connection(clipforge::AutomationTools::defaultPipeName(), app);
     clipforge::McpServer server(connection);

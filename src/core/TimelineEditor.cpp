@@ -317,7 +317,8 @@ void TimelineEditor::setRangeOut(std::int64_t positionUs) {
     emit changed();
 }
 
-void TimelineEditor::stepFrames(int frames) { setPlayhead(frameStepUs(m_playheadUs, frames)); }
+// Like Camtasia: stepping (arrow keys) moves the playhead and keeps the playhead selection.
+void TimelineEditor::stepFrames(int frames) { movePlayhead(frameStepUs(m_playheadUs, frames)); }
 
 void TimelineEditor::extendRange(int frames) {
     if (frames < 0) {

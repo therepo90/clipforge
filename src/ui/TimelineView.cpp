@@ -978,7 +978,8 @@ void TimelineView::mousePressEvent(QMouseEvent* event) {
     if (position.y() < kRulerHeight) {
         if (position.x() >= kHeaderWidth) {
             m_drag = DragMode::Playhead;
-            m_editor.setPlayhead(positionFor(position.x()));
+            // Like Camtasia: moving the playhead keeps the playhead selection (green to red handle).
+            m_editor.movePlayhead(positionFor(position.x()));
             emit userSeeked();
         }
         return;
@@ -1058,7 +1059,7 @@ void TimelineView::mouseMoveEvent(QMouseEvent* event) {
     switch (m_drag) {
     case DragMode::Playhead:
         // The playhead snaps to clip edges and the selection's ends (Ctrl: no snapping).
-        m_editor.setPlayhead(snapped(positionFor(position.x()), {}, event->modifiers(), false, true));
+        m_editor.movePlayhead(snapped(positionFor(position.x()), {}, event->modifiers(), false, true));
         emit userSeeked();
         break;
     case DragMode::RangeIn:

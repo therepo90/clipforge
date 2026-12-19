@@ -8,15 +8,15 @@ CONFIG="${1:-debug}"
 case "$PLATFORM" in
   windows)
     BUILD_CONFIG="$([[ "$CONFIG" == debug ]] && echo Debug || echo Release)"
-    APP="$ROOT_DIR/build/windows/$BUILD_CONFIG/clipforge.exe"
+    APP="$ROOT_DIR/build/windows/$BUILD_CONFIG/SillyClipforge.exe"
     ;;
   macos)
     BUILD_CONFIG="$([[ "$CONFIG" == debug ]] && echo Debug || echo Release)"
-    APP="$ROOT_DIR/build/macos/$BUILD_CONFIG/clipforge.app/Contents/MacOS/clipforge"
+    APP="$ROOT_DIR/build/macos/$BUILD_CONFIG/SillyClipforge.app/Contents/MacOS/SillyClipforge"
     ;;
 esac
 
 [[ -x "$APP" ]] || fail "Not found: $APP"
 step "Start $APP"
 "$APP" &
-ok "Clipforge started (pid $!)"
+ok "SillyClipforge started (pid $!)"

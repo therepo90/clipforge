@@ -127,7 +127,7 @@ private slots:
 
         QString error;
         QVERIFY(!ProjectFile::load(path, error).has_value());
-        QVERIFY(error.contains(QStringLiteral("not a Clipforge project")));
+        QVERIFY(error.contains(QStringLiteral("not a SillyClipforge project")));
     }
 };
 

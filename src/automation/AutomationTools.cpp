@@ -141,7 +141,7 @@ QJsonArray AutomationTools::definitions() {
               {"noise_removal", boolean("Noise removal on or off")},
               {"noise_sensitivity", number("0..1: higher treats louder sound as noise (default 0.5)")}},
              {"clip_ids"}),
-        tool("export_audio", "Export audio as: the timeline's sound alone, as .m4a (AAC) or .wav. Default: ~/Clipforge/<project name>.m4a.",
+        tool("export_audio", "Export audio as: the timeline's sound alone, as .m4a (AAC) or .wav. Default: ~/SillyClipforge/<project name>.m4a.",
              {{"path", string("Output .m4a or .wav (optional)")}}),
         tool("set_editing_dimensions",
              "Editing dimensions: the canvas size everything is composed on, and the background colour around videos of "
@@ -163,10 +163,10 @@ QJsonArray AutomationTools::definitions() {
         tool("redo", "Redoes the last undone edit."),
         tool("new_project", "Starts a new, empty project (unsaved changes are discarded)."),
         tool("open_project", "Opens a project file (*.cfproj); unsaved changes are discarded.", {{"path", string("Project file")}}, {"path"}),
-        tool("save_project", "Saves the project (to its file, the given path, or ~/Clipforge/<name>.cfproj).",
+        tool("save_project", "Saves the project (to its file, the given path, or ~/SillyClipforge/<name>.cfproj).",
              {{"path", string("Where to save (optional)")}}),
         tool("produce",
-             "Renders the timeline to an MP4 (H.264 + AAC) and returns its path. Default: ~/Clipforge/<project name>.mp4 at up to "
+             "Renders the timeline to an MP4 (H.264 + AAC) and returns its path. Default: ~/SillyClipforge/<project name>.mp4 at up to "
              "1080p. Presets youtube (1920x1080) and youtube_short (1080x1920 vertical) fit a project of another shape over a "
              "blurred copy of itself.",
              {{"path", string("Output .mp4 (optional)")},
@@ -178,9 +178,9 @@ QJsonArray AutomationTools::definitions() {
 }
 
 QString AutomationTools::defaultPipeName() {
-    // One pipe per user: two users on one machine each drive their own Clipforge.
+    // One pipe per user: two users on one machine each drive their own SillyClipforge.
     const QString user = qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER", QStringLiteral("user")));
-    return QStringLiteral("clipforge-automation-%1").arg(user);
+    return QStringLiteral("sillyclipforge-automation-%1").arg(user);
 }
 
 } // namespace clipforge

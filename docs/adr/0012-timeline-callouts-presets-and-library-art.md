@@ -1,6 +1,6 @@
 # 0012. Timeline navigation, Camtasia-style callouts, YouTube presets and generated Library art
 
-- Status: Accepted
+- Status: Accepted, amended by 0017 (app icon)
 - Date: 2026-10-29
 
 ## Context

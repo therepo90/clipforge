@@ -153,7 +153,7 @@ private:
 };
 
 AudioOutput::AudioOutput(QObject* parent) : QObject(parent), m_clock(std::make_shared<Clock>()), m_thread(new QThread) {
-    m_thread->setObjectName(QStringLiteral("clipforge-audio"));
+    m_thread->setObjectName(QStringLiteral("sillyclipforge-audio"));
     m_worker = new Worker(m_clock);
     m_worker->moveToThread(m_thread);
     m_worker->onFailed = [this](const QString& reason) {

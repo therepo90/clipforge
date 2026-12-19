@@ -1,6 +1,6 @@
 # 0011. Driving the app from agents over MCP
 
-- Status: Accepted
+- Status: Accepted, amended by 0018
 - Date: 2026-10-29
 
 ## Context

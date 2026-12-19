@@ -16,7 +16,7 @@ constexpr int kMethodNotFound = -32601;
 constexpr int kInvalidParams = -32602;
 
 const QString kInstructions = QStringLiteral(
-    "Drives the Clipforge video editor that is open on the user's screen (it is started when needed); every edit "
+    "Drives the SillyClipforge video editor that is open on the user's screen (it is started when needed); every edit "
     "shows live and can be undone. Call get_state first to see tracks, clip ids and the Clip Bin; times are in "
     "seconds, track 0 is the bottom track. Use snapshot to look at a frame and produce to render an MP4.");
 
@@ -72,7 +72,7 @@ std::optional<QJsonObject> McpServer::handle(const QJsonObject& message) {
         const QString version = params["protocolVersion"].toString(QLatin1String(kDefaultProtocolVersion));
         return response(id, {{"protocolVersion", version},
                              {"capabilities", QJsonObject{{"tools", QJsonObject{{"listChanged", false}}}}},
-                             {"serverInfo", QJsonObject{{"name", "clipforge"}, {"version", "0.1.0"}}},
+                             {"serverInfo", QJsonObject{{"name", "sillyclipforge"}, {"version", "0.1.0"}}},
                              {"instructions", kInstructions}});
     }
     if (method == "ping") {
